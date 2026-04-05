@@ -1,0 +1,115 @@
+---
+title: "AI scoring"
+description: "How JobOps rates each job listing 0–100 against your profile, and how to tune the scorer to your preferences."
+---
+
+AI scoring is the step that separates signal from noise. Instead of reviewing every listing the crawler finds, you only see the jobs that actually fit you — ranked by how well they match your background.
+
+## How scoring works
+
+When a job enters the `discovered` state, the scorer sends a prompt to your configured LLM containing:
+
+- A condensed snapshot of your profile: headline, summary, up to 5 experience entries, up to 6 projects, education, and skills
+- The full job title, employer, location, salary, degree requirements, disciplines, and job description
+
+The model returns a JSON object with two fields:
+
+```json
+{
+  "score": 72,
+  "reason": "Strong TypeScript and React experience aligns well with the frontend role, but 5 years of required experience exceeds the candidate's current level."
+}
+```
+
+The score is clamped to the range **0–100**. Up to 4 jobs are scored concurrently. Cached scores (from a previous run) are reused without calling the LLM again.
+
+## Which model is used
+
+Scoring uses the **`modelScorer`** model variant. If you haven't set a specific scorer model, it falls back to your default `model` setting.
+
+Configure the scorer model in **Settings → AI Models**. Any provider that supports your default LLM (OpenAI, OpenRouter, Gemini, LM Studio, Ollama, or any OpenAI-compatible endpoint) can be used for scoring.
+
+## Salary penalty
+
+Jobs that don't list a salary are harder to evaluate and are often worth deprioritising. You can have the scorer automatically reduce the score of salary-less listings:
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `penalizeMissingSalary` | boolean | `false` | Enable the salary penalty |
+| `missingSalaryPenalty` | integer (0–100) | `10` | Points deducted when salary is missing |
+
+When the penalty is applied, the scorer appends a note to the reason field:
+
+> Score reduced by 10 points due to missing salary information.
+
+Configure both settings in **Settings → Scoring**.
+
+## Auto-skipping low-scoring jobs
+
+Set `autoSkipScoreThreshold` to automatically move jobs below a score to **Skipped** status, so they never appear in your active list.
+
+```
+autoSkipScoreThreshold = 40
+```
+
+Any job that scores below 40 (and is not already in the `applied` state) is immediately marked as skipped after scoring. Applied jobs are always preserved regardless of score.
+
+Configure this in **Settings → Scoring**.
+
+<Tip>
+  Start with a threshold of 30–40 to filter out clearly irrelevant listings without being too aggressive. You can raise it later once you've calibrated the scorer to your profile.
+</Tip>
+
+## Custom scoring instructions
+
+You can steer the scorer without modifying the prompt template. The `scoringInstructions` setting accepts free-text instructions that are appended to every scoring prompt:
+
+```
+Prefer roles at companies with fewer than 500 employees.
+Penalise roles that require a security clearance.
+Boost score for roles that mention mentorship or learning budgets.
+```
+
+Set this in **Settings → Scoring → Custom Instructions** (up to 4,000 characters).
+
+## Custom scoring prompt template
+
+For full control, replace the entire scoring prompt with your own template using the `scoringPromptTemplate` setting. The template uses `{{ }}` token syntax:
+
+| Token | Value |
+|---|---|
+| `{{ profileJson }}` | Your profile as a JSON object |
+| `{{ jobTitle }}` | Job title |
+| `{{ employer }}` | Employer name |
+| `{{ location }}` | Job location |
+| `{{ salary }}` | Salary string (or "Not specified") |
+| `{{ degreeRequired }}` | Degree requirement |
+| `{{ disciplines }}` | Disciplines listed on the job |
+| `{{ jobDescription }}` | Full job description text |
+| `{{ scoringInstructionsText }}` | Your custom scoring instructions |
+
+The model must return a JSON object matching `{ "score": number, "reason": string }`. If you omit a required token the prompt falls back to the default template.
+
+<Warning>
+  The model response must conform to the expected JSON schema. If you write a custom template, test it on a few jobs before relying on it across a full pipeline run.
+</Warning>
+
+## Fallback scoring
+
+If your LLM API key is not configured or the model call fails after two retries, JobOps falls back to a keyword-based scorer. The fallback checks for terms like `typescript`, `react`, `python`, `fullstack` in the job title and description and adjusts a base score of 50 accordingly. Salary penalty is still applied on top.
+
+The fallback score is clearly logged and the `suitabilityReason` field will contain `"Scored using keyword matching (API key not configured)"`.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Pipeline" href="/features/pipeline">
+    How and when scoring runs in the full pipeline
+  </Card>
+  <Card title="LLM providers" href="/configuration/llm-providers">
+    Configuring your AI model and API key
+  </Card>
+  <Card title="Settings" href="/configuration/settings">
+    Full reference for all scoring settings
+  </Card>
+</CardGroup>

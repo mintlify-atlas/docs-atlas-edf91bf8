@@ -1,0 +1,171 @@
+---
+title: "LLM providers"
+description: "Connect Job Ops to any OpenAI-compatible LLM provider, or run models locally with Ollama or LM Studio."
+---
+
+Job Ops uses an LLM for three pipeline tasks: **scoring** jobs against your profile, **tailoring** resume content, and **selecting projects** to highlight. You configure a default model that applies to all three tasks, and you can optionally assign a different model to each task individually.
+
+## Setting the provider and model
+
+Set `LLM_PROVIDER` and `MODEL` in your `.env` file, or change them at any time in the **Settings** panel without restarting the container.
+
+```bash .env
+LLM_PROVIDER=openrouter
+MODEL=google/gemini-flash-1.5
+LLM_API_KEY=sk-or-...
+```
+
+The `LLM_PROVIDER` value determines which base URL and authentication scheme is used. Accepted values are: `openrouter`, `gemini`, `openai`, `ollama`, `lmstudio`, `openai_compatible`.
+
+<Note>
+  The model must support **structured output** (JSON mode). Models that cannot reliably produce JSON will cause scoring and tailoring steps to fail. Check your provider's documentation before using a model.
+</Note>
+
+---
+
+## Per-task model overrides
+
+You can route different pipeline tasks to different models. Configure these in the **Settings** panel:
+
+| Setting | Task | Falls back to |
+|---|---|---|
+| `modelScorer` | Scoring each job | Default model |
+| `modelTailoring` | Tailoring resume content | Default model |
+| `modelProjectSelection` | Selecting resume projects | Default model |
+
+Use a faster or cheaper model for scoring (which runs for every job) and a more capable model for tailoring (which runs only for jobs above your score threshold).
+
+---
+
+## Provider setup
+
+<Tabs>
+  <Tab title="OpenRouter">
+    OpenRouter is the default provider. It routes requests to hundreds of models from a single API key.
+
+    ```bash .env
+    LLM_PROVIDER=openrouter
+    MODEL=google/gemini-flash-1.5
+    LLM_API_KEY=sk-or-v1-...
+    ```
+
+    Model identifiers use the format `provider/model-name`. Find available models at [openrouter.ai/models](https://openrouter.ai/models).
+
+    <Tip>
+      Gemini models via OpenRouter (e.g. `google/gemini-flash-1.5`) are a cost-effective default for high-volume scoring.
+    </Tip>
+  </Tab>
+
+  <Tab title="Gemini">
+    Connect directly to Google's Gemini API without going through OpenRouter.
+
+    ```bash .env
+    LLM_PROVIDER=gemini
+    MODEL=google/gemini-2.0-flash
+    LLM_API_KEY=AIza...
+    ```
+
+    Gemini model identifiers must start with `google/` or `gemini`. Models that do not match this pattern are rejected automatically to prevent misrouting.
+
+    The default base URL is `https://generativelanguage.googleapis.com`. Override with `LLM_BASE_URL` only if you are using a proxy.
+
+    Obtain an API key from [Google AI Studio](https://aistudio.google.com/).
+  </Tab>
+
+  <Tab title="OpenAI">
+    Connect directly to the OpenAI API.
+
+    ```bash .env
+    LLM_PROVIDER=openai
+    MODEL=gpt-4o
+    LLM_API_KEY=sk-...
+    ```
+
+    Gemini-style model names (e.g. `google/gemini-flash-1.5`) are rejected automatically when the provider is `openai`. Use bare OpenAI model names such as `gpt-4o` or `gpt-4o-mini`.
+
+    The default base URL is `https://api.openai.com`. No override is needed unless you are using a proxy.
+  </Tab>
+
+  <Tab title="Ollama">
+    Run models locally with [Ollama](https://ollama.com/). No API key is needed.
+
+    ```bash .env
+    LLM_PROVIDER=ollama
+    MODEL=llama3.2
+    # LLM_API_KEY is not required
+    ```
+
+    The default base URL is `http://localhost:11434`. If Ollama is running on a different host or port, set `LLM_BASE_URL`:
+
+    ```bash .env
+    LLM_BASE_URL=http://192.168.1.10:11434
+    ```
+
+    Pull the model before starting the pipeline:
+
+    ```bash
+    ollama pull llama3.2
+    ```
+
+    <Warning>
+      Local models must support structured JSON output. Many smaller models produce unreliable JSON. Test your chosen model before running a full pipeline.
+    </Warning>
+  </Tab>
+
+  <Tab title="LM Studio">
+    Run models locally with [LM Studio](https://lmstudio.ai/). No API key is needed.
+
+    ```bash .env
+    LLM_PROVIDER=lmstudio
+    MODEL=meta-llama-3.2-3b-instruct
+    # LLM_API_KEY is not required
+    ```
+
+    The default base URL is `http://localhost:1234`. Override with `LLM_BASE_URL` if your LM Studio server is on a different host.
+
+    Start the local inference server in LM Studio before running the pipeline. The model name must match exactly what LM Studio reports in its model list.
+  </Tab>
+
+  <Tab title="OpenAI-compatible">
+    Connect to any OpenAI-compatible endpoint — self-hosted inference servers, corporate proxies, or third-party providers.
+
+    ```bash .env
+    LLM_PROVIDER=openai_compatible
+    MODEL=my-model-name
+    LLM_BASE_URL=https://my-inference-server.example.com
+    LLM_API_KEY=optional-key
+    ```
+
+    Set `LLM_BASE_URL` to your server's base URL. The API key is optional and depends on your server's authentication configuration.
+  </Tab>
+</Tabs>
+
+---
+
+## Default model
+
+The default model when no `MODEL` is set depends on the provider:
+
+| Provider | Default model |
+|---|---|
+| `openrouter` | `google/gemini-3-flash-preview` |
+| `gemini` | `google/gemini-3-flash-preview` |
+| `openai` | `gpt-5.4-mini` |
+| All others | `google/gemini-3-flash-preview` |
+
+If you set `MODEL` explicitly, that value is always used regardless of provider (as long as it is compatible with the selected provider).
+
+---
+
+## Structured output requirement
+
+All LLM tasks in Job Ops require the model to return valid JSON. The pipeline uses structured output / JSON mode where supported. Choose a model that reliably produces well-formed JSON responses.
+
+Models known to work well:
+- `google/gemini-flash-1.5` and `google/gemini-2.0-flash` (via OpenRouter or Gemini direct)
+- `gpt-4o` and `gpt-4o-mini` (via OpenAI)
+- `llama3.2` with Ollama (larger variants recommended)
+
+<Info>
+  If a job consistently fails during scoring or tailoring, check the orchestrator logs for JSON parse errors. This usually indicates the model is not producing structured output reliably.
+</Info>

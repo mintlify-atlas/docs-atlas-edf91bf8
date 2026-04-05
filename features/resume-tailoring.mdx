@@ -1,0 +1,114 @@
+---
+title: "Resume tailoring"
+description: "How JobOps generates a custom resume summary, headline, and skills list for each job, then renders a tailored PDF."
+---
+
+Every job you move to **Ready** gets its own tailored PDF resume. JobOps adapts your base resume to the specific job description — swapping in a custom professional summary, adjusting your headline, and selecting the most relevant skills and projects — then renders the whole thing as a PDF without you editing a template by hand.
+
+## What gets tailored
+
+For each job, JobOps generates three pieces of content:
+
+- **Tailored summary** — a custom professional summary written to match the role's language and requirements
+- **Tailored headline** — a job title or label that mirrors the position you're applying for
+- **Tailored skills** — a curated list of skill groups and keywords drawn from your profile that are most relevant to the job description
+
+These three fields are generated in a single LLM call using your profile and the full job description as input. The model used is the **`modelTailoring`** variant (falls back to your default `model` if not set separately).
+
+## Project selection
+
+JobOps also picks which resume projects to include in the PDF. It reads your `resumeProjects` settings to understand:
+
+| Setting field | Description |
+|---|---|
+| `maxProjects` | Maximum total projects to include in the PDF (default: 20) |
+| `lockedProjectIds` | Projects always included, regardless of the job (e.g. your flagship work) |
+| `aiSelectableProjectIds` | Projects the AI can choose from to fill remaining slots |
+
+The AI selects from the eligible projects based on how well each one matches the job description. Locked projects always appear; the AI fills the remaining slots from the selectable pool.
+
+Configure project selection in **Settings → Resume → Projects**.
+
+## PDF renderers
+
+JobOps supports two PDF renderers. You choose one in **Settings → Resume → PDF Renderer**:
+
+<Tabs>
+  <Tab title="Reactive Resume (default)">
+    JobOps connects to your self-hosted or cloud Reactive Resume instance, imports a temporary copy of your base resume with the tailored content applied, exports a PDF, then deletes the temporary copy.
+
+    **Supports both RxResume v4 and v5.** Set the `rxresumeMode` setting to match your instance version (`v4` or `v5`, default: `v5`).
+
+    **Requirements:**
+    - A running Reactive Resume instance (`RXRESUME_URL`, `RXRESUME_EMAIL`, `RXRESUME_PASSWORD` or `RXRESUME_API_KEY` configured)
+    - A base resume selected in **Settings → Resume → Base Resume**
+
+    The base resume is the template JobOps modifies. It must exist in your Reactive Resume account. JobOps reads it, overwrites the summary, headline, and skills sections with the tailored content, injects the selected projects, and exports a PDF. The original base resume is never modified.
+  </Tab>
+  <Tab title="LaTeX (Jake's template)">
+    JobOps renders the PDF locally using a LaTeX engine based on Jake's resume template. No external service is required.
+
+    Set `pdfRenderer` to `latex` in **Settings → Resume → PDF Renderer**.
+
+    The LaTeX renderer uses the same tailored content (summary, headline, skills, selected projects) but produces output styled to the Jake template instead of your Reactive Resume design.
+  </Tab>
+</Tabs>
+
+## Triggering tailoring manually
+
+Tailoring runs automatically for top-scoring jobs during a pipeline run. You can also trigger it manually for any individual job:
+
+1. Open the job from your dashboard.
+2. Click **Move to Ready** (or **Regenerate PDF** if a PDF already exists).
+3. JobOps runs the tailoring step and renders a new PDF.
+
+To force a fresh tailoring even if one already exists, use the **Force Regenerate** option, which re-runs both the summary generation and the PDF render.
+
+## Tracer links
+
+Tracer links replace the outbound URLs in your resume (portfolio link, project links, profile links) with redirect URLs that go through your JobOps instance before forwarding to the real destination. This lets you see whether a recruiter actually opened your resume links.
+
+### How they work
+
+1. When `tracerLinksEnabled` is turned on for a job (toggle available on the job detail page), the PDF renderer rewrites every HTTP/HTTPS link in your resume to a short redirect URL like `https://your-jobops.example.com/cv/<token>`.
+2. When someone clicks that link, your JobOps instance logs the click (device type, browser family, OS, unique fingerprint, timestamp) and immediately redirects them to the original destination.
+3. Bot-like user agents (crawlers, link preview generators, etc.) are detected and flagged separately so they don't inflate your click counts.
+
+### Requirements for tracer links
+
+Tracer links require JobOps to be reachable from the public internet. Set the `JOBOPS_PUBLIC_BASE_URL` environment variable to your publicly accessible base URL (e.g. `https://jobops.example.com`). The URL must not be a localhost or private network address.
+
+JobOps checks readiness automatically and displays the status on the job detail page and in **Settings → Tracer Links**.
+
+<Note>
+  If you haven't set `JOBOPS_PUBLIC_BASE_URL`, tracer links are unavailable even if you enable the toggle on a job. The setting can be updated without restarting the container.
+</Note>
+
+### Viewing click analytics
+
+Navigate to the job's detail page and open the **Tracer Links** tab to see:
+
+- Total clicks and unique opens per link
+- Human vs. bot click breakdown
+- Click history over time
+
+## PDF output location
+
+Generated PDFs are saved inside the container at `<data-dir>/pdfs/resume_<jobId>.pdf`. If you've mounted a volume for persistent data, PDFs survive container restarts. You can download any PDF directly from the job detail page.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Pipeline" href="/features/pipeline">
+    How tailoring fits into the automated pipeline run
+  </Card>
+  <Card title="AI Scoring" href="/features/ai-scoring">
+    How jobs are selected for tailoring
+  </Card>
+  <Card title="LLM providers" href="/configuration/llm-providers">
+    Configuring the model used for tailoring
+  </Card>
+  <Card title="Settings" href="/configuration/settings">
+    Resume project settings and PDF renderer options
+  </Card>
+</CardGroup>

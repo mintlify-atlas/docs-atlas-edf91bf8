@@ -1,0 +1,308 @@
+---
+title: 'Add an extractor'
+description: 'Write a new TypeScript extractor, implement the ExtractorManifest interface, and register it with the pipeline.'
+---
+
+All TypeScript extractors follow the same pattern: a package directory under `extractors/`, a `manifest.ts` file that exports an `ExtractorManifest`, and a source ID registered in the shared catalog. The orchestrator discovers and loads manifests automatically at startup — no wiring code needed.
+
+<Note>
+  These instructions cover TypeScript extractors. The Python-based JobSpy extractor is a special case that wraps a Python subprocess. If your target source is already covered by python-jobspy (LinkedIn, Indeed, Glassdoor), you do not need a new extractor.
+</Note>
+
+## The ExtractorManifest interface
+
+Every extractor must export an object that satisfies `ExtractorManifest` from `@shared/types/extractors`:
+
+```typescript
+export interface ExtractorManifest {
+  id: string;
+  displayName: string;
+  providesSources: readonly string[];
+  requiredEnvVars?: readonly string[];
+  run: (context: ExtractorRuntimeContext) => Promise<ExtractorRunResult>;
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | Unique identifier for this manifest. Use the same value as the source ID. |
+| `displayName` | Human-readable name shown in the UI. |
+| `providesSources` | One or more source IDs this manifest handles. Each must exist in `EXTRACTOR_SOURCE_IDS`. |
+| `requiredEnvVars` | Optional list of environment variable names that must be set. The health check reports the extractor as unhealthy if any are missing. |
+| `run` | The function that performs the extraction. |
+
+### ExtractorRuntimeContext
+
+The orchestrator passes a context object to `run`:
+
+```typescript
+export interface ExtractorRuntimeContext {
+  source: string;
+  selectedSources: string[];
+  settings: Record<string, string | undefined>;
+  searchTerms: string[];
+  selectedCountry: string;
+  getExistingJobUrls?: () => Promise<string[]>;
+  shouldCancel?: () => boolean;
+  onProgress?: (event: ExtractorProgressEvent) => void;
+}
+```
+
+Always check `context.shouldCancel?.()` before starting long operations and periodically within loops. Return early with `{ success: true, jobs: [] }` when cancellation is requested.
+
+### ExtractorRunResult
+
+```typescript
+export interface ExtractorRunResult {
+  success: boolean;
+  jobs: CreateJobInput[];
+  error?: string;
+}
+```
+
+Return `success: false` with a descriptive `error` string if the extraction fails. Return `success: true` with an empty `jobs` array if the run succeeded but found no results.
+
+---
+
+## Step-by-step: create a new extractor
+
+<Steps>
+  <Step title="Register the source ID in the shared catalog">
+    Open `shared/src/extractors/index.ts` and add your source to both `EXTRACTOR_SOURCE_IDS` and `EXTRACTOR_SOURCE_METADATA`:
+
+    ```typescript
+    export const EXTRACTOR_SOURCE_IDS = [
+      // ... existing sources ...
+      "myjobboard", // add your new source ID here
+    ] as const;
+
+    export const EXTRACTOR_SOURCE_METADATA: Record<ExtractorSourceId, ExtractorSourceMetadata> = {
+      // ... existing entries ...
+      myjobboard: {
+        label: "My Job Board",
+        order: 110,          // controls display order in the UI
+        category: "pipeline",
+      },
+    };
+    ```
+
+    Use `requiresCredentials: true` if your extractor needs environment variables with secrets. Use `ukOnly: true` if it only covers UK jobs.
+  </Step>
+
+  <Step title="Create the extractor directory and package">
+    Create a new directory under `extractors/` for your extractor:
+
+    ```bash
+    mkdir extractors/myjobboard
+    ```
+
+    Add a `package.json`. Follow the pattern from an existing extractor (e.g. `extractors/hiringcafe/package.json`):
+
+    ```json
+    {
+      "name": "myjobboard-extractor",
+      "version": "1.0.0",
+      "type": "module",
+      "private": true,
+      "scripts": {
+        "check:types": "tsc --noEmit"
+      },
+      "dependencies": {
+        "@shared/extractors": "*",
+        "@shared/types": "*"
+      }
+    }
+    ```
+
+    Add a `tsconfig.json` that extends the root TypeScript config:
+
+    ```json
+    {
+      "extends": "../../tsconfig.base.json",
+      "compilerOptions": {
+        "outDir": "dist"
+      },
+      "include": ["manifest.ts", "src/**/*.ts"]
+    }
+    ```
+  </Step>
+
+  <Step title="Implement the extraction logic">
+    Create `extractors/myjobboard/src/run.ts` with the core scraping logic. Keep the manifest thin — put HTTP calls, pagination, and data mapping in dedicated functions here.
+
+    Your `run` function should return an array of `CreateJobInput` objects. Every record needs at minimum `source`, `title`, `employer`, and `jobUrl` to pass the health check validator.
+
+    ```typescript
+    import type { CreateJobInput } from "@shared/types/jobs";
+
+    export interface RunMyJobBoardOptions {
+      searchTerms: string[];
+      maxJobsPerTerm: number;
+      shouldCancel?: () => boolean;
+      onProgress?: (event: { type: string; termIndex: number; termTotal: number; searchTerm: string }) => void;
+    }
+
+    export async function runMyJobBoard(
+      options: RunMyJobBoardOptions,
+    ): Promise<{ success: boolean; jobs: CreateJobInput[]; error?: string }> {
+      const jobs: CreateJobInput[] = [];
+      const { searchTerms, maxJobsPerTerm } = options;
+
+      for (let i = 0; i < searchTerms.length; i++) {
+        if (options.shouldCancel?.()) break;
+
+        const searchTerm = searchTerms[i];
+        options.onProgress?.({ type: "term_start", termIndex: i + 1, termTotal: searchTerms.length, searchTerm });
+
+        // fetch and parse jobs for this search term...
+
+        options.onProgress?.({ type: "term_complete", termIndex: i + 1, termTotal: searchTerms.length, searchTerm });
+      }
+
+      return { success: true, jobs };
+    }
+    ```
+  </Step>
+
+  <Step title="Write the manifest">
+    Create `extractors/myjobboard/manifest.ts`. This is the file the orchestrator loads at startup.
+
+    ```typescript
+    import type { ExtractorManifest } from "@shared/types/extractors";
+    import { runMyJobBoard } from "./src/run";
+
+    export const manifest: ExtractorManifest = {
+      id: "myjobboard",
+      displayName: "My Job Board",
+      providesSources: ["myjobboard"],
+      // requiredEnvVars: ["MYJOBBOARD_API_KEY"], // uncomment if credentials are needed
+      async run(context) {
+        if (context.shouldCancel?.()) {
+          return { success: true, jobs: [] };
+        }
+
+        const maxJobsPerTerm = context.settings.myjobboardMaxJobsPerTerm
+          ? parseInt(context.settings.myjobboardMaxJobsPerTerm, 10)
+          : 50;
+
+        const result = await runMyJobBoard({
+          searchTerms: context.searchTerms,
+          maxJobsPerTerm,
+          shouldCancel: context.shouldCancel,
+          onProgress: (event) => {
+            if (context.shouldCancel?.()) return;
+            context.onProgress?.({
+              phase: "list",
+              termsProcessed: event.type === "term_complete" ? event.termIndex : Math.max(event.termIndex - 1, 0),
+              termsTotal: event.termTotal,
+              currentUrl: event.searchTerm,
+              detail: `My Job Board: ${event.type === "term_complete" ? "completed" : "starting"} term ${event.termIndex}/${event.termTotal}`,
+            });
+          },
+        });
+
+        if (!result.success) {
+          return { success: false, jobs: [], error: result.error };
+        }
+
+        return { success: true, jobs: result.jobs };
+      },
+    };
+
+    export default manifest;
+    ```
+
+    <Warning>
+      Export the manifest as both a named export (`export const manifest`) and the default export (`export default manifest`). The discovery system checks both.
+    </Warning>
+  </Step>
+
+  <Step title="Verify the manifest is discovered">
+    Start the orchestrator in development mode and check the startup logs for your manifest:
+
+    ```bash
+    npm --workspace orchestrator run dev
+    ```
+
+    Look for a log line like:
+
+    ```
+    Extractor registry initialized { manifestCount: 8, sourceCount: 9, manifests: [...] }
+    ```
+
+    Your new manifest ID should appear in the `manifests` array. If it is missing, check that `manifest.ts` exports a valid `ExtractorManifest` and that the source ID is in `EXTRACTOR_SOURCE_IDS`.
+  </Step>
+
+  <Step title="Run the health check">
+    With the orchestrator running, call the health endpoint for your new source:
+
+    ```bash
+    curl http://localhost:3001/api/myjobboard/health
+    ```
+
+    A healthy response confirms the manifest loaded, the extractor ran, and at least one valid job was returned. If the response is `503`, check the `message` field — it will describe the failure (missing env var, no jobs returned, etc.).
+  </Step>
+
+  <Step title="Run type checks">
+    Before opening a pull request, run the full CI-parity type checks from the repository root:
+
+    ```bash
+    npm run check:types:shared
+    npm --workspace orchestrator run check:types
+    ```
+
+    If your extractor package is added to the workspace CI matrix, also run:
+
+    ```bash
+    npm --workspace myjobboard-extractor run check:types
+    ```
+  </Step>
+</Steps>
+
+## Progress events
+
+Calling `context.onProgress` is optional but strongly recommended — it streams real-time status to the pipeline UI. The `ExtractorProgressEvent` fields are:
+
+```typescript
+export interface ExtractorProgressEvent {
+  phase?: "list" | "job";
+  currentUrl?: string;
+  termsProcessed?: number;
+  termsTotal?: number;
+  listPagesProcessed?: number;
+  listPagesTotal?: number;
+  jobCardsFound?: number;
+  jobPagesEnqueued?: number;
+  jobPagesSkipped?: number;
+  jobPagesProcessed?: number;
+  detail?: string;
+}
+```
+
+Use `phase: "list"` while paginating through search result pages, and `phase: "job"` while visiting individual job pages. The `detail` string is shown directly in the UI as a status message.
+
+## Deduplication
+
+If your source may return URLs the pipeline has already stored, call `context.getExistingJobUrls?.()` to get the list of known URLs and skip them:
+
+```typescript
+const existingJobUrls = await context.getExistingJobUrls?.();
+const existingSet = new Set(existingJobUrls ?? []);
+
+// later, before adding a job:
+if (existingSet.has(jobUrl)) continue;
+```
+
+## Contributing your extractor
+
+If you want to contribute your extractor to the Job Ops repository, follow the contribution workflow in [`CONTRIBUTING.md`](https://github.com/DaKheera47/job-ops/blob/main/CONTRIBUTING.md):
+
+1. Create a branch from `origin/main`.
+2. Keep the PR focused — one new extractor per PR.
+3. Include the source registration changes in `shared/src/extractors/index.ts` in the same PR.
+4. Update `.env.example` with any new environment variables your extractor requires.
+5. Run all CI-parity checks before opening the PR.
+
+<Tip>
+  Add a `README.md` to your extractor directory documenting the environment variables it reads, any runtime requirements, and any known limitations.
+</Tip>

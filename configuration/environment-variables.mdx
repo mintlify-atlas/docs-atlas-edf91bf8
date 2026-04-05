@@ -1,0 +1,167 @@
+---
+title: "Environment variables"
+description: "Configure Job Ops at startup using environment variables in your .env file."
+---
+
+Environment variables are read once when the container starts. They set the baseline values for every setting. For most settings, you can override the value at any time through the **Settings** panel in the UI without restarting the container — the UI value takes precedence over the environment variable at runtime.
+
+Copy `.env.example` to `.env`, fill in the values you need, and restart your container.
+
+```bash
+cp .env.example .env
+```
+
+<Note>
+  Secrets such as API keys and passwords are never exposed in full through the Settings API. The UI displays only the first few characters as a hint.
+</Note>
+
+---
+
+## Core
+
+<ParamField path="MODEL" type="string" default="google/gemini-3-flash-preview">
+  The LLM model identifier to use for all pipeline tasks. The format depends on your provider — for OpenRouter this is `provider/model-name`, for Gemini it is `google/model-name`, for OpenAI it is the bare model name (e.g. `gpt-4o`).
+
+  You can override this per-task in the Settings panel using `modelScorer`, `modelTailoring`, and `modelProjectSelection`.
+</ParamField>
+
+<ParamField path="LLM_PROVIDER" type="string" default="openrouter">
+  The LLM provider to route requests through. Accepted values: `openrouter`, `gemini`, `openai`, `ollama`, `lmstudio`, `openai_compatible`.
+</ParamField>
+
+<ParamField path="LLM_API_KEY" type="string">
+  API key for the configured LLM provider. Required for cloud providers (OpenRouter, OpenAI, Gemini). Leave unset for local providers such as Ollama and LM Studio.
+</ParamField>
+
+<ParamField path="LLM_BASE_URL" type="string">
+  Override the base URL for the LLM API. Defaults are applied automatically per provider:
+  - Ollama: `http://localhost:11434`
+  - LM Studio: `http://localhost:1234`
+  - OpenAI: `https://api.openai.com`
+  - Gemini: `https://generativelanguage.googleapis.com`
+  - OpenRouter: `https://openrouter.ai`
+
+  Set this when using a self-hosted or proxied endpoint.
+</ParamField>
+
+<ParamField path="JOBOPS_PUBLIC_BASE_URL" type="string">
+  Public base URL of your Job Ops instance (e.g. `https://jobops.example.com`). Used to generate traceable links in PDFs created by background pipeline runs, where the request host cannot be inferred automatically.
+</ParamField>
+
+<ParamField path="WEBHOOK_SECRET" type="string">
+  Shared secret for the inbound pipeline trigger webhook at `POST /api/webhook/trigger`. When set, the request must include the header `Authorization: Bearer <secret>`. Requests without a valid token are rejected with `401 Unauthorized`.
+</ParamField>
+
+<ParamField path="PIPELINE_WEBHOOK_URL" type="string">
+  URL to receive a POST request after each pipeline run completes. You can also set and change this in the Settings panel (`pipelineWebhookUrl`).
+</ParamField>
+
+<ParamField path="JOB_COMPLETE_WEBHOOK_URL" type="string">
+  URL to receive a POST request each time an individual job is fully processed. You can also set and change this in the Settings panel (`jobCompleteWebhookUrl`).
+</ParamField>
+
+---
+
+## RxResume
+
+<ParamField path="RXRESUME_EMAIL" type="string" required>
+  Email address for your RxResume account. Used to authenticate when exporting PDFs.
+</ParamField>
+
+<ParamField path="RXRESUME_PASSWORD" type="string" required>
+  Password for your RxResume account. Required for v4 authentication.
+</ParamField>
+
+<ParamField path="RXRESUME_API_KEY" type="string">
+  API key for RxResume v5 authentication. Use this instead of email/password when connecting to a v5 instance.
+</ParamField>
+
+<ParamField path="RXRESUME_URL" type="string" default="https://v4.rxresu.me">
+  Base URL of your RxResume instance. Override when self-hosting RxResume (e.g. `http://rxresume.local.net`).
+</ParamField>
+
+<ParamField path="RXRESUME_MODE" type="string" default="v5">
+  RxResume API version to use. Accepted values: `v4`, `v5`. Set to `v4` when connecting to an older self-hosted instance.
+</ParamField>
+
+---
+
+## Gmail OAuth
+
+These variables are required only if you want to connect Gmail for inbox tracking.
+
+<ParamField path="GMAIL_OAUTH_CLIENT_ID" type="string">
+  OAuth 2.0 Client ID from the Google Cloud Console. Required to enable the Gmail connection flow in the UI.
+</ParamField>
+
+<ParamField path="GMAIL_OAUTH_CLIENT_SECRET" type="string">
+  OAuth 2.0 Client Secret from the Google Cloud Console.
+</ParamField>
+
+<ParamField path="GMAIL_OAUTH_REDIRECT_URI" type="string">
+  Override the OAuth callback URL. Defaults to `<request-origin>/oauth/gmail/callback`. Set this explicitly when your instance is behind a reverse proxy and the inferred origin is incorrect.
+</ParamField>
+
+---
+
+## Basic Auth
+
+When both variables are set, all write operations (POST, PATCH, DELETE) require HTTP Basic Authentication. Read-only GET requests remain unauthenticated.
+
+<Warning>
+  If neither variable is set, the app runs fully unauthenticated. Anyone with network access can trigger pipeline runs and modify settings. Restrict access at the network or reverse-proxy level if you do not use Basic Auth.
+</Warning>
+
+<ParamField path="BASIC_AUTH_USER" type="string">
+  Username for Basic Auth. Must be set together with `BASIC_AUTH_PASSWORD` to activate protection.
+</ParamField>
+
+<ParamField path="BASIC_AUTH_PASSWORD" type="string">
+  Password for Basic Auth.
+</ParamField>
+
+---
+
+## UKVisaJobs
+
+UKVisaJobs is an optional job source that scrapes UK visa-sponsorship listings. Set credentials to enable automatic login and token refresh.
+
+<ParamField path="UKVISAJOBS_EMAIL" type="string">
+  Email address for your UKVisaJobs account.
+</ParamField>
+
+<ParamField path="UKVISAJOBS_PASSWORD" type="string">
+  Password for your UKVisaJobs account.
+</ParamField>
+
+<ParamField path="UKVISAJOBS_HEADLESS" type="string" default="true">
+  Run the UKVisaJobs browser session in headless mode. Set to `false` for local debugging.
+</ParamField>
+
+---
+
+## Adzuna
+
+Adzuna is an optional multi-country job API source. Register at the [Adzuna developer portal](https://developer.adzuna.com/) to obtain credentials.
+
+<ParamField path="ADZUNA_APP_ID" type="string">
+  Adzuna application ID from your developer account.
+</ParamField>
+
+<ParamField path="ADZUNA_APP_KEY" type="string">
+  Adzuna application key (secret) from your developer account.
+</ParamField>
+
+<ParamField path="ADZUNA_MAX_JOBS_PER_TERM" type="number" default="50">
+  Maximum number of jobs to fetch per search term per pipeline run. Can be overridden in the Settings panel. Accepted range: 1–1000.
+</ParamField>
+
+---
+
+## JobSpy
+
+JobSpy powers the LinkedIn, Indeed, and Glassdoor extractors. Configure search preferences through the **Settings** panel (search terms, results count, location, country). Only one env var affects JobSpy directly:
+
+<ParamField path="JOBSPY_IS_REMOTE" type="string" default="0">
+  Filter for remote-only jobs. Set to `1` to enable. This is also automatically set to `1` when your pipeline run is configured for remote-only workplace types.
+</ParamField>

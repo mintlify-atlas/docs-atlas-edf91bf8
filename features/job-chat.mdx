@@ -1,0 +1,122 @@
+---
+title: "Job chat (Ghostwriter)"
+description: "An AI chat assistant scoped to each job listing for drafting cover letters, interview prep, and application strategy."
+---
+
+Every job in JobOps has its own AI chat thread called **Ghostwriter**. Open a job, click **Chat**, and you have an assistant that already knows the job description, your suitability score, your tailored summary, and your profile — so you can ask it to draft a cover letter, generate prep notes for an interview, or think through whether the role is worth pursuing, without copy-pasting any context yourself.
+
+## What you can use it for
+
+<CardGroup cols={2}>
+  <Card title="Cover letter drafting">
+    Ask Ghostwriter to write a cover letter tailored to the specific job. It draws on the job description and your tailored summary to produce something specific rather than generic.
+  </Card>
+  <Card title="Interview preparation">
+    Ask it to predict likely interview questions for the role, suggest answers based on your experience, or outline the key technical topics you should brush up on.
+  </Card>
+  <Card title="Application strategy">
+    Ask whether the role is a good fit given your score, what gaps you might need to address in a cover letter, or how to position your experience for this particular employer.
+  </Card>
+  <Card title="Follow-up drafting">
+    Use it to write a follow-up email after an interview, a thank-you note, or a response to a recruiter's initial outreach.
+  </Card>
+</CardGroup>
+
+## Opening Ghostwriter for a job
+
+1. Navigate to the job from your dashboard.
+2. Click the **Chat** tab on the job detail page.
+3. Type your message in the input field and press **Send**.
+
+Ghostwriter creates a thread for the job automatically on first message. You don't need to set anything up.
+
+## Context Ghostwriter uses
+
+When you send a message, Ghostwriter builds a prompt from three sources:
+
+- **Job snapshot** — the job title, employer, location, salary, status, suitability score, tailored summary and headline, tailored skills, and the full job description (up to 4,000 characters)
+- **Profile snapshot** — your name, headline, professional summary (up to 1,200 characters), up to 18 skill groups, up to 6 projects, and up to 5 experience entries
+- **Conversation history** — the last 40 messages from the current thread, so Ghostwriter maintains context across a long session
+
+## Runs and message branching
+
+Each time you send a message, Ghostwriter creates a **run** — a tracked record of that generation attempt. Runs have statuses: `running`, `completed`, `cancelled`, or `failed`.
+
+You can also:
+
+- **Regenerate** any assistant response to get an alternative. Regenerated responses are stored as sibling messages on the same thread — the original is not deleted.
+- **Edit** a previous user message. Editing forks the conversation from that point, so you can explore a different direction without losing the original thread.
+- **Switch branch** to navigate between regenerations or edited forks.
+
+To start fresh, use **Reset conversation** — this deletes all messages and runs for the job's thread.
+
+## Cancelling a response
+
+Click **Stop generating** while a response is being generated. The partial response is preserved in the thread, and the run is marked as `cancelled`.
+
+## Writing style
+
+Ghostwriter respects the writing style settings you configure in **Settings → Chat Style**. These settings apply across all job chats:
+
+| Setting | Default | Description |
+|---|---|---|
+| `chatStyleTone` | `professional` | The overall tone of responses (e.g. `professional`, `friendly`, `direct`) |
+| `chatStyleFormality` | `medium` | Formality level (`low`, `medium`, `high`) |
+| `chatStyleConstraints` | _(empty)_ | Free-text constraints Ghostwriter must follow (e.g. "Keep responses under 300 words") |
+| `chatStyleDoNotUse` | _(empty)_ | Comma-separated list of words or phrases to avoid |
+| `chatStyleSummaryMaxWords` | _(none)_ | Maximum word count for generated summaries |
+| `chatStyleMaxKeywordsPerSkill` | _(none)_ | Maximum keywords per skill group in generated content |
+
+## Language mode
+
+By default, Ghostwriter writes in **English** (`chatStyleLanguageMode: manual`, `chatStyleManualLanguage: english`).
+
+Two modes are available:
+
+<Tabs>
+  <Tab title="Manual">
+    You specify the output language explicitly via `chatStyleManualLanguage`. Choose from a fixed list of supported languages in **Settings → Chat Style → Language**.
+  </Tab>
+  <Tab title="Match resume">
+    Set `chatStyleLanguageMode` to `match-resume`. Ghostwriter detects the language used in your resume profile and writes responses in the same language automatically.
+  </Tab>
+</Tabs>
+
+## Custom system prompt
+
+For full control over Ghostwriter's behaviour, replace the default system prompt with your own via the `ghostwriterSystemPromptTemplate` setting. The template uses `{{ }}` token syntax:
+
+| Token | Value injected |
+|---|---|
+| `{{ outputLanguage }}` | Resolved output language label |
+| `{{ tone }}` | The `chatStyleTone` setting value |
+| `{{ formality }}` | The `chatStyleFormality` setting value |
+| `{{ constraintsSentence }}` | Formatted writing constraints string |
+| `{{ avoidTermsSentence }}` | Formatted do-not-use terms string |
+
+Configure this in **Settings → Chat Style → System Prompt Template**.
+
+## Which model is used
+
+Ghostwriter uses the **`modelTailoring`** variant (the same model used for resume tailoring). If `modelTailoring` is not set separately, it falls back to your default `model`.
+
+<Note>
+  Ghostwriter does not stream token-by-token output to the UI. The response is generated in full and then delivered in chunks to produce a smooth appearance. The underlying LLM call completes before any text is displayed.
+</Note>
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Resume tailoring" href="/features/resume-tailoring">
+    How Ghostwriter's writing style settings also affect summary generation
+  </Card>
+  <Card title="LLM providers" href="/configuration/llm-providers">
+    Configuring the model Ghostwriter uses
+  </Card>
+  <Card title="Settings" href="/configuration/settings">
+    Full reference for chat style and language settings
+  </Card>
+  <Card title="Pipeline" href="/features/pipeline">
+    How jobs acquire the context Ghostwriter reads
+  </Card>
+</CardGroup>

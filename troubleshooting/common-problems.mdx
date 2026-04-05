@@ -1,0 +1,362 @@
+---
+title: Common problems
+description: Fixes for the most frequent issues you'll encounter running Job Ops.
+---
+
+<AccordionGroup>
+
+  <Accordion title="Docker container won't start">
+
+**Symptom:** `docker compose up -d` exits immediately, or the container crashes and restarts.
+
+**Likely causes:**
+
+- Port `3005` is already bound by another process on the host.
+- The `./data` volume directory has incorrect ownership or permissions.
+
+**Fix:**
+
+<Steps>
+  <Step title="Check for port conflicts">
+    ```bash
+    lsof -i :3005
+    # or on Linux
+    ss -tlnp | grep 3005
+    ```
+    If another process is using port `3005`, either stop it or remap the host port in `docker-compose.yml`:
+
+    ```yaml
+    ports:
+      - "3006:3001"   # expose on 3006 instead
+    ```
+  </Step>
+  <Step title="Fix volume permissions">
+    The container runs as a non-root user. The `./data` directory must be writable:
+
+    ```bash
+    mkdir -p ./data
+    chmod 755 ./data
+    ```
+  </Step>
+  <Step title="Check container logs">
+    ```bash
+    docker compose logs job-ops --tail 50
+    ```
+    The startup logs will identify the specific failure (port bind error, missing env var, database migration failure, etc.).
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title="No jobs found after a pipeline run">
+
+**Symptom:** The pipeline completes but returns zero jobs, or every extractor shows `unhealthy` in the dashboard.
+
+**Likely causes:**
+
+- No search terms are configured.
+- The Python virtual environment for jobspy (LinkedIn / Indeed / Glassdoor) is missing.
+- A required environment variable for an extractor is unset.
+
+**Fix:**
+
+<Steps>
+  <Step title="Verify search terms are set">
+    Open the dashboard, go to **Settings → Search terms**, and confirm at least one search term is entered (for example, `software engineer`).
+  </Step>
+  <Step title="Set up the jobspy Python venv (development / custom installs)">
+    If you are running outside Docker, the `python-jobspy` venv must exist:
+
+    ```bash
+    python3 -m venv extractors/jobspy/.venv
+    extractors/jobspy/.venv/bin/pip install -r extractors/jobspy/requirements.txt
+    ```
+
+    The runner auto-detects this venv. Inside the Docker container, Python is pre-installed at `/usr/bin/python3` — no extra setup is needed.
+  </Step>
+  <Step title="Check extractor health">
+    The health endpoint runs a test query against a specific extractor and returns a status object. Call it for each extractor you want to check:
+
+    ```bash
+    # Check a specific extractor (replace 'adzuna' with the source you want to test)
+    curl http://localhost:3005/api/adzuna/health
+    curl http://localhost:3005/api/linkedin/health
+    curl http://localhost:3005/api/gradcracker/health
+    ```
+
+    Look for `"status": "unhealthy"` in the response. The `message` field will tell you whether the problem is a missing environment variable, a network error, or zero jobs returned.
+  </Step>
+  <Step title="Check required env vars for the failing extractor">
+    Extractors that require credentials report missing variables in the health response. Cross-reference with `.env.example`:
+
+    | Extractor | Required env vars |
+    |-----------|------------------|
+    | UK Visa Jobs | `UKVISAJOBS_EMAIL`, `UKVISAJOBS_PASSWORD` |
+    | Adzuna | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` |
+    | Gmail tracking | `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` |
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title="LLM API errors or scoring fails">
+
+**Symptom:** Jobs are imported but all scores remain at `0`, scoring errors appear in logs, or you see `API key not configured` warnings.
+
+**Likely causes:**
+
+- `LLM_API_KEY` (or the legacy `OPENROUTER_API_KEY`) is missing or incorrect.
+- `MODEL` is set to a model string that the provider doesn't recognise.
+- `LLM_BASE_URL` points to the wrong endpoint for your provider.
+- The provider is rate-limiting your key.
+
+**Fix:**
+
+<Steps>
+  <Step title="Confirm the API key is set">
+    Check your `.env` file. The unified key is `LLM_API_KEY`. The old `OPENROUTER_API_KEY` is still accepted but deprecated:
+
+    ```bash
+    # .env
+    LLM_API_KEY=sk-or-v1-...
+    ```
+
+    After editing `.env`, restart the container:
+
+    ```bash
+    docker compose up -d
+    ```
+  </Step>
+  <Step title="Verify the model string">
+    The `MODEL` value must match exactly what your provider expects. Common examples:
+
+    ```bash
+    # OpenRouter
+    MODEL=google/gemini-2.5-flash-preview
+
+    # OpenAI
+    MODEL=gpt-4o-mini
+
+    # Ollama (local)
+    MODEL=llama3.2
+    LLM_BASE_URL=http://host.docker.internal:11434/v1
+    LLM_API_KEY=ollama
+    ```
+  </Step>
+  <Step title="Check base URL for self-hosted or local providers">
+    For Ollama, LM Studio, or any OpenAI-compatible endpoint, set `LLM_BASE_URL` to the `/v1` path of your local server. When running inside Docker, use `host.docker.internal` instead of `localhost`.
+  </Step>
+  <Step title="Check for rate limit errors in logs">
+    ```bash
+    docker compose logs job-ops | grep -i "rate\|429\|quota"
+    ```
+    If you are hitting rate limits, switch to a higher-tier key or a less-loaded model.
+  </Step>
+</Steps>
+
+<Note>
+  When no valid API key is configured, Job Ops falls back to keyword-based mock scoring. Jobs will still receive scores, but they will not reflect AI analysis of your profile.
+</Note>
+
+  </Accordion>
+
+  <Accordion title="RxResume / PDF generation fails">
+
+**Symptom:** The pipeline completes but no PDFs are generated, or you see `RxResumeAuthConfigError` / `Base resume not configured` in logs.
+
+**Likely causes:**
+
+- `RXRESUME_EMAIL` and `RXRESUME_PASSWORD` are not set (v4 mode) or `RXRESUME_API_KEY` is not set (v5 mode).
+- The RxResume instance URL is unreachable from inside the container.
+- No base resume has been selected in Settings.
+
+**Fix:**
+
+<Steps>
+  <Step title="Set the correct credentials for your RxResume version">
+    **RxResume v5 (default):**
+    ```bash
+    RXRESUME_API_KEY=your_api_key_here
+    # RXRESUME_URL defaults to https://rxresu.me
+    ```
+
+    **RxResume v4:**
+    ```bash
+    RXRESUME_EMAIL=your_email@example.com
+    RXRESUME_PASSWORD=your_password_here
+    RXRESUME_URL=https://v4.rxresu.me   # or your self-hosted URL
+    ```
+  </Step>
+  <Step title="Test connectivity to RxResume">
+    From inside the container, confirm that the RxResume host is reachable:
+
+    ```bash
+    docker exec job-ops curl -sf https://rxresu.me/api/health
+    ```
+
+    If you are running a self-hosted RxResume instance, make sure the container can resolve its hostname. You may need to add it to the same Docker network or use an explicit IP.
+  </Step>
+  <Step title="Select a base resume in Settings">
+    Go to **Settings → Resume** in the dashboard and pick the resume you want Job Ops to use as the base for tailoring. PDF generation will not start until a base resume is selected — the service throws `Base resume not configured` if this step is skipped.
+  </Step>
+  <Step title="Verify tracer links configuration (optional)">
+    If you have tracer links enabled and PDF generation fails with `no public base URL is available`, set:
+
+    ```bash
+    JOBOPS_PUBLIC_BASE_URL=https://jobops.example.com
+    ```
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title="Gmail OAuth not working">
+
+**Symptom:** Clicking **Connect Gmail** in the dashboard redirects to an error page, or the OAuth callback returns a `redirect_uri_mismatch` error from Google.
+
+**Likely causes:**
+
+- `GMAIL_OAUTH_CLIENT_ID` or `GMAIL_OAUTH_CLIENT_SECRET` are missing.
+- The redirect URI in your Google Cloud Console does not match what Job Ops sends.
+
+**Fix:**
+
+<Steps>
+  <Step title="Create OAuth credentials in Google Cloud Console">
+    1. Open [console.cloud.google.com](https://console.cloud.google.com) and create or select a project.
+    2. Enable the **Gmail API** under **APIs & Services → Library**.
+    3. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**.
+    4. Choose **Web application** as the application type.
+  </Step>
+  <Step title="Add the correct redirect URI">
+    In the **Authorized redirect URIs** field, add exactly:
+
+    ```
+    http://localhost:3005/oauth/gmail/callback
+    ```
+
+    If you access Job Ops at a custom domain or port, substitute your actual origin. The default callback path is always `/oauth/gmail/callback`.
+
+    To override the redirect URI in Job Ops itself, set:
+
+    ```bash
+    GMAIL_OAUTH_REDIRECT_URI=https://jobops.example.com/oauth/gmail/callback
+    ```
+  </Step>
+  <Step title="Set the credentials in .env">
+    ```bash
+    GMAIL_OAUTH_CLIENT_ID=your_client_id.apps.googleusercontent.com
+    GMAIL_OAUTH_CLIENT_SECRET=your_client_secret
+    ```
+
+    Restart the container after updating `.env`.
+  </Step>
+</Steps>
+
+<Warning>
+  Google OAuth requires that your redirect URI in `.env` matches **exactly** (including protocol and port) what is registered in Google Cloud Console. A trailing slash or `http` vs `https` mismatch will cause a `redirect_uri_mismatch` error.
+</Warning>
+
+  </Accordion>
+
+  <Accordion title="UK Visa Jobs extractor issues">
+
+**Symptom:** The `ukvisajobs` extractor shows `unhealthy`, jobs are not fetched, or you see browser automation errors in logs.
+
+**Likely causes:**
+
+- `UKVISAJOBS_EMAIL` and `UKVISAJOBS_PASSWORD` are not set.
+- Camoufox / Playwright browser assets are not installed (development installs only).
+- The browser is crashing silently — try disabling headless mode to see what's happening.
+
+**Fix:**
+
+<Steps>
+  <Step title="Set credentials">
+    ```bash
+    UKVISAJOBS_EMAIL=you@example.com
+    UKVISAJOBS_PASSWORD=your_password
+    ```
+
+    Without credentials, the extractor cannot log in to [my.ukvisajobs.com](https://my.ukvisajobs.com) to refresh its session token.
+  </Step>
+  <Step title="Disable headless mode to debug">
+    Set `UKVISAJOBS_HEADLESS=false` to make the browser window visible when running locally. This is useful for diagnosing login failures or CAPTCHA challenges:
+
+    ```bash
+    UKVISAJOBS_HEADLESS=false
+    ```
+
+    <Note>Headless mode must remain `true` (the default) in a Docker/server environment where there is no display server.</Note>
+  </Step>
+  <Step title="Install browser assets (development only)">
+    If you are running the extractor outside Docker and see Playwright or Camoufox errors:
+
+    ```bash
+    cd extractors/ukvisajobs
+    npx playwright install firefox
+    npx camoufox-js fetch
+    ```
+  </Step>
+  <Step title="Clear the cached session">
+    If the session token has expired and is not refreshing automatically, delete the auth cache:
+
+    ```bash
+    rm extractors/ukvisajobs/storage/ukvisajobs-auth.json
+    ```
+
+    The extractor will re-authenticate on the next run.
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title="Jobs scoring 0 or all getting the same score">
+
+**Symptom:** Every job receives a score of `0`, or all jobs receive an identical score regardless of content.
+
+**Likely causes:**
+
+- The LLM API key is missing — Job Ops silently falls back to keyword-based mock scoring (see scorer.ts`mockScore`).
+- Your profile is empty or has not been saved — the scorer sends your profile to the LLM; an empty profile produces undifferentiated scores.
+- The scoring prompt template has been edited in a way that breaks the expected JSON output schema.
+
+**Fix:**
+
+<Steps>
+  <Step title="Confirm AI scoring is actually running">
+    Check the container logs during a pipeline run:
+
+    ```bash
+    docker compose logs job-ops | grep -i "scoring\|api key\|mock"
+    ```
+
+    The message `LLM API key not set, using mock scoring` confirms the fallback is active. Fix your `LLM_API_KEY` to restore AI scoring.
+  </Step>
+  <Step title="Verify your profile is populated">
+    Go to **Settings → Profile** in the dashboard and confirm your skills, experience, and education are filled in. The scorer uses the `basics.label`, `basics.summary`, `sections.skills`, `sections.experience` (up to 5 items), and `sections.projects` (up to 6 items) fields.
+  </Step>
+  <Step title="Reset the scoring prompt template">
+    If you have customised the scoring prompt, go to **Settings → Prompts → Scoring** and reset it to the default. The prompt must instruct the LLM to return a JSON object with `score` (integer 0–100) and `reason` (string) fields — any deviation causes parse failures that fall back to mock scoring.
+  </Step>
+</Steps>
+
+  </Accordion>
+
+  <Accordion title="better-sqlite3 ABI mismatch (contributors)">
+
+**Symptom:** Tests fail with an error similar to `The module '.../better_sqlite3.node' was compiled against a different Node.js version`.
+
+**Cause:** The native `better-sqlite3` binary was compiled for a different Node.js ABI than the one currently active. This happens when you switch Node versions or install dependencies with a different runtime than you run tests with.
+
+**Fix:**
+
+```bash
+npm --workspace orchestrator rebuild better-sqlite3
+```
+
+Then re-run the tests. CI targets Node 22 — if your local Node version differs, verify the fix holds on Node 22 before submitting.
+
+  </Accordion>
+
+</AccordionGroup>

@@ -1,0 +1,180 @@
+---
+title: Onboarding
+description: Walk through the first-launch wizard to configure your LLM provider, connect RxResume, set your search preferences, and run your first pipeline.
+---
+
+When you open JobOps for the first time at [http://localhost:3005](http://localhost:3005), the onboarding wizard runs automatically. It validates each piece of configuration before letting you proceed, so you arrive at your first pipeline run with everything wired up correctly.
+
+<Note>
+  The wizard only appears on first launch. You can revisit any setting later under **Settings** in the dashboard.
+</Note>
+
+## Step 1: Configure your LLM provider
+
+JobOps uses a language model for job scoring, resume tailoring, and inbox routing. The wizard asks for your provider, API key, and model name.
+
+**Supported providers**
+
+<Tabs>
+  <Tab title="OpenRouter">
+    OpenRouter gives you access to many models through a single API key.
+
+    ```bash
+    Provider: openrouter
+    API key:  your_openrouter_api_key
+    Model:    google/gemini-3-flash-preview  # or any OpenRouter model slug
+    ```
+  </Tab>
+  <Tab title="OpenAI">
+    ```bash
+    Provider: openai
+    API key:  your_openai_api_key
+    Model:    gpt-4o
+    ```
+  </Tab>
+  <Tab title="Gemini">
+    ```bash
+    Provider: gemini
+    API key:  your_google_api_key
+    Model:    gemini-1.5-pro
+    ```
+  </Tab>
+  <Tab title="Ollama (local)">
+    No API key required. Ollama must be running on your machine before starting the wizard.
+
+    ```bash
+    Provider: ollama
+    Base URL: http://localhost:11434
+    Model:    llama3
+    ```
+  </Tab>
+  <Tab title="LM Studio (local)">
+    No API key required. LM Studio must have a model loaded and the local server running.
+
+    ```bash
+    Provider: lmstudio
+    Base URL: http://localhost:1234
+    Model:    your-loaded-model-name
+    ```
+  </Tab>
+  <Tab title="OpenAI-compatible">
+    For any endpoint that speaks the OpenAI API format.
+
+    ```bash
+    Provider: openai_compatible
+    Base URL: https://api.openai.com  # or your custom endpoint
+    API key:  your_api_key
+    Model:    your-model-name
+    ```
+  </Tab>
+</Tabs>
+
+The wizard validates your credentials by making a test call to the provider. You must pass validation before moving to the next step.
+
+## Step 2: Connect RxResume
+
+JobOps uses [RxResume](https://rxresu.me) to generate tailored PDF resumes. The wizard supports both the public hosted instances and self-hosted deployments.
+
+<Tabs>
+  <Tab title="RxResume v5 (recommended)">
+    RxResume v5 uses an API key for authentication.
+
+    1. Sign in at [https://rxresu.me](https://rxresu.me).
+    2. Go to **Settings → API Keys** and create a new key.
+    3. Enter the key in the wizard.
+
+    ```bash
+    Mode:    v5
+    API key: your_rxresume_v5_api_key
+    ```
+  </Tab>
+  <Tab title="RxResume v4">
+    RxResume v4 uses email and password credentials.
+
+    ```bash
+    Mode:     v4
+    Email:    your_email@example.com
+    Password: your_password
+    ```
+
+    If you're running your own RxResume v4 instance, also set the base URL:
+
+    ```bash
+    Base URL: http://rxresume.local.net
+    ```
+
+    The default base URL for v4 is `https://v4.rxresu.me`.
+  </Tab>
+</Tabs>
+
+<Warning>
+  RxResume credentials are required for PDF generation. Scoring and search work without them, but tailored PDFs won't be produced until credentials are valid.
+</Warning>
+
+## Step 3: Select your base resume
+
+After credentials are validated, the wizard fetches your resumes from RxResume and asks you to select one as your **base resume**. This is the profile JobOps uses to:
+
+- Score job fit (0–100) against your skills and experience
+- Extract projects for section-level tailoring
+- Generate the tailored PDF for each application
+
+Select the resume that best represents your current profile. You can change this later in **Settings**.
+
+If the wizard shows "No base resume selected," make sure you have at least one resume saved in your RxResume account before proceeding.
+
+## Step 4: Set search preferences
+
+Configure what JobOps searches for when you run the pipeline.
+
+**Search terms**
+
+Enter job titles or keywords, one per line. For example:
+
+```
+Software Engineer
+Backend Developer
+TypeScript Developer
+```
+
+**Workplace preferences**
+
+Choose whether you want remote-only roles, hybrid, on-site, or any combination. JobOps passes these preferences to extractors that support filtering by work type.
+
+**Location**
+
+For extractors that support location filtering (such as Adzuna and the JobSpy-backed sources), enter your target city or region. This is optional — leave it blank to search globally.
+
+## Step 5: Run your first pipeline
+
+Once the wizard completes, you land on the dashboard. Click **Run Pipeline** to start your first job search.
+
+The pipeline runs through these stages:
+
+1. **Extract** — each enabled extractor scrapes job listings matching your search terms
+2. **Score** — the LLM scores each job against your resume profile
+3. **Tailor** — for jobs above your score threshold, a tailored resume summary and PDF are generated
+4. **Save** — results are written to the local SQLite database
+
+You can watch progress in real time via the pipeline run log in the dashboard.
+
+<Tip>
+  The first run may take several minutes depending on how many extractors are enabled and how many jobs they return. Subsequent runs are faster because duplicate listings are detected and skipped.
+</Tip>
+
+## What's next
+
+<CardGroup cols={2}>
+  <Card title="Gmail OAuth setup" icon="mail" href="/getting-started/gmail-oauth-setup">
+    Connect your inbox to automatically track interview invitations, offers, and rejections.
+  </Card>
+  <Card title="Pipeline" icon="play" href="/features/pipeline">
+    Learn how the pipeline stages work and how to configure run budgets and filters.
+  </Card>
+  <Card title="AI scoring" icon="star" href="/features/ai-scoring">
+    Understand how jobs are scored and how to tune the scoring prompt.
+  </Card>
+  <Card title="Resume tailoring" icon="file-text" href="/features/resume-tailoring">
+    See how JobOps generates per-job resumes using your RxResume base template.
+  </Card>
+</CardGroup>

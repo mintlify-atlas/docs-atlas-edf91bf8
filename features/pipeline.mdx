@@ -1,0 +1,128 @@
+---
+title: "Pipeline"
+description: "How JobOps discovers, scores, and processes jobs end-to-end in a single automated run."
+---
+
+The pipeline is the core engine of JobOps. When you trigger a run, it crawls job boards for new listings, scores each one against your profile, selects the top matches, and generates tailored PDFs — all without you lifting a finger.
+
+## What the pipeline does
+
+A single pipeline run executes five sequential steps:
+
+<Steps>
+  <Step title="Load profile">
+    JobOps reads your resume data from your connected Reactive Resume account. This profile is passed to every subsequent step that needs to reason about your background.
+  </Step>
+  <Step title="Discover jobs (crawling)">
+    Up to three job board extractors run in parallel. Each extractor fetches listings that match your configured search terms and country. Jobs are filtered by city (if you've set `searchCities`) and blocked employers (if you've configured `blockedCompanyKeywords`) before moving on.
+
+    Default sources: `gradcracker`, `indeed`, `linkedin`, `ukvisajobs`. Glassdoor is opt-in via Settings.
+  </Step>
+  <Step title="Import jobs">
+    Newly discovered listings are written to the database. Duplicates (matched by job URL) are skipped. The run record is updated with the count of net-new jobs.
+  </Step>
+  <Step title="Score jobs">
+    Every unscored job is evaluated by the AI scorer (up to 4 jobs concurrently). Each job receives a suitability score from 0–100 and a one-to-two sentence reason. Jobs below the `autoSkipScoreThreshold` setting are automatically moved to **Skipped** status so they don't clutter your dashboard.
+
+    See [AI Scoring](/features/ai-scoring) for details on how scores are calculated.
+  </Step>
+  <Step title="Select and process jobs">
+    The top-N scoring jobs (default: 10) that meet the `minSuitabilityScore` threshold (default: 50) are selected for processing. For each selected job, JobOps runs the tailoring step (generates a custom summary, headline, and skills list) and then renders a tailored PDF resume.
+
+    See [Resume Tailoring](/features/resume-tailoring) for how PDFs are generated.
+  </Step>
+</Steps>
+
+After processing completes, a webhook notification is sent to your configured `pipelineWebhookUrl` (if set). If the run fails, a `pipeline.failed` event is sent instead.
+
+## Triggering a run
+
+<Tabs>
+  <Tab title="From the dashboard">
+    Click **Run Pipeline** on the main dashboard. The button is disabled while a run is already in progress — only one pipeline can run at a time.
+  </Tab>
+  <Tab title="Via the API">
+    Send a `POST` request to `/api/pipeline/run`. You can override the default config per-run:
+
+    ```json
+    {
+      "topN": 5,
+      "minSuitabilityScore": 60,
+      "sources": ["linkedin", "indeed"]
+    }
+    ```
+
+    | Field | Type | Default | Description |
+    |---|---|---|---|
+    | `topN` | integer (1–50) | `10` | Number of top-scoring jobs to process into PDFs |
+    | `minSuitabilityScore` | integer (0–100) | `50` | Minimum score to be eligible for processing |
+    | `sources` | string[] | all enabled | Job board sources to crawl this run |
+  </Tab>
+</Tabs>
+
+## Monitoring progress
+
+While a pipeline run is active, the dashboard streams live progress over a Server-Sent Events (SSE) connection at `/api/pipeline/progress`. You can see which crawl source is active, how many jobs have been scored, and which job is currently being processed.
+
+Progress states include:
+
+- **Crawling** — fetching job listings from each source
+- **Scoring** — evaluating each job with the AI model
+- **Processing** — generating tailored summaries and PDFs for selected jobs
+- **Complete** — all steps finished successfully
+- **Cancelled** — you clicked **Cancel** before the run finished
+- **Failed** — an unrecoverable error stopped the run
+
+## Cancelling a run
+
+Click **Cancel** on the dashboard (or `POST /api/pipeline/cancel`) to request a graceful stop. The pipeline finishes its current in-flight task and then halts. Work already completed (scored jobs, generated PDFs) is preserved.
+
+## Run history
+
+The dashboard shows your last 20 pipeline runs. Each entry records:
+
+- Start and completion time
+- Status (`running`, `completed`, `failed`, `cancelled`)
+- Jobs discovered and jobs processed
+- Error message (if the run failed)
+
+## Pipeline configuration flags
+
+You can disable individual pipeline stages by setting these flags on a per-run basis (API only):
+
+| Flag | Default | Effect when `false` |
+|---|---|---|
+| `enableCrawling` | `true` | Skips the discovery step; only scores already-discovered jobs |
+| `enableScoring` | `true` | Skips scoring; uses cached scores only |
+| `enableImporting` | `true` | Skips writing new jobs to the database |
+| `enableAutoTailoring` | `true` | Skips PDF generation after selecting top jobs |
+
+<Note>
+  These flags are intended for development and debugging. In normal use, leave all flags at their defaults.
+</Note>
+
+## Webhook notifications
+
+When a run finishes, JobOps posts to `pipelineWebhookUrl` with one of two event types:
+
+- **`pipeline.completed`** — includes `pipelineRunId`, `jobsDiscovered`, `jobsScored`, and `jobsProcessed`
+- **`pipeline.failed`** — includes `pipelineRunId` and `error`
+
+Configure the webhook URL in **Settings → Integrations**. See [Webhooks](/configuration/webhooks) for signing and payload details.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="AI Scoring" href="/features/ai-scoring">
+    How jobs are rated 0–100 against your profile
+  </Card>
+  <Card title="Resume Tailoring" href="/features/resume-tailoring">
+    How PDFs are generated for top-scoring jobs
+  </Card>
+  <Card title="Webhooks" href="/configuration/webhooks">
+    Configuring pipeline completion notifications
+  </Card>
+  <Card title="Extractors" href="/extractors/overview">
+    Which job boards are supported and how to add more
+  </Card>
+</CardGroup>

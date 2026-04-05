@@ -1,0 +1,75 @@
+---
+title: Introduction
+description: JobOps is a self-hosted, Docker-based job hunting pipeline that scrapes job boards, AI-scores listings, tailors your resume, and tracks application emails automatically.
+---
+
+JobOps is your Ironman Suit for job hunting. It handles the mechanical grind — finding roles, ranking them against your profile, generating tailored CVs, and watching your inbox — so you can focus on the part that actually requires you: the application itself.
+
+You still apply to every job yourself. JobOps finds the right ones, prepares you to apply with a custom resume, and keeps track of where each application stands.
+
+Self-hosted. Docker-based. Your data never leaves your machine.
+
+## How it works
+
+<Steps>
+  <Step title="Search">
+    JobOps scrapes LinkedIn, Indeed, Glassdoor, Adzuna, Hiring Cafe, startup.jobs, Working Nomads, Gradcracker, and UK Visa Jobs for roles that match your search terms and workplace preferences.
+  </Step>
+  <Step title="Score">
+    An AI model (your choice of provider) scores each job 0–100 based on fit against your resume profile. Low-scoring roles drop out; high-scoring roles surface to the top.
+  </Step>
+  <Step title="Tailor">
+    For top matches, JobOps generates a custom resume summary and keyword-optimized CV using your RxResume account, producing a ready-to-send PDF for each application.
+  </Step>
+  <Step title="Track">
+    Connect Gmail to enable the Smart Router. It watches your inbox for recruiter replies and automatically updates application statuses — interview invitations, offers, and rejections — without any manual input.
+  </Step>
+</Steps>
+
+## Supported job sources
+
+| Platform | Focus |
+|---|---|
+| **LinkedIn** | Global / General |
+| **Indeed** | Global / General |
+| **Glassdoor** | Global / General |
+| **Adzuna** | Multi-country API source |
+| **Hiring Cafe** | Global / General |
+| **startup.jobs** | Startup-focused remote roles |
+| **Working Nomads** | Remote-only curated roles |
+| **Gradcracker** | STEM / Graduates (UK) |
+| **UK Visa Jobs** | Visa sponsorship (UK) |
+
+You can also add your own extractors in TypeScript. See the [extractors overview](/extractors/overview) to learn how.
+
+## Supported LLM providers
+
+JobOps works with any of the following:
+
+- **OpenRouter** — recommended default for cloud access to many models
+- **OpenAI** — direct API access
+- **Gemini** — Google's Gemini models via the Generative Language API
+- **Ollama** — local models via `http://localhost:11434`
+- **LM Studio** — local models via `http://localhost:1234`
+- **OpenAI-compatible endpoints** — any endpoint that speaks the OpenAI API
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Self-hosting" icon="server" href="/getting-started/self-hosting">
+    Run JobOps locally with Docker in under 10 minutes.
+  </Card>
+  <Card title="Gmail OAuth setup" icon="mail" href="/getting-started/gmail-oauth-setup">
+    Connect your inbox to enable automatic application tracking.
+  </Card>
+  <Card title="Onboarding" icon="wand" href="/getting-started/onboarding">
+    Walk through the first-launch wizard to configure your LLM, resume, and search preferences.
+  </Card>
+  <Card title="Extractors" icon="puzzle" href="/extractors/overview">
+    Learn how the extractor system works and how to add new job sources.
+  </Card>
+</CardGroup>
+
+<Note>
+  JobOps is licensed under **AGPLv3 + Commons Clause**. You can self-host, use, and modify it freely. You cannot sell the software itself or offer paid hosted or support services whose value substantially comes from JobOps.
+</Note>

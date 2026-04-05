@@ -1,0 +1,186 @@
+---
+title: Self-hosting
+description: Run JobOps on your own machine using Docker and Docker Compose. The full stack starts with a single command.
+---
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) 24.0 or later
+- [Docker Compose](https://docs.docker.com/compose/install/) v2 (bundled with Docker Desktop)
+
+No Node.js or Python installation is required — everything runs inside the container.
+
+## Setup
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/DaKheera47/job-ops.git
+    cd job-ops
+    ```
+  </Step>
+
+  <Step title="Copy the environment file">
+    ```bash
+    cp .env.example .env
+    ```
+
+    The `.env` file is optional — JobOps starts without it. Add variables as you enable features.
+  </Step>
+
+  <Step title="Configure required variables">
+    Open `.env` and fill in the values for the features you want to use.
+
+    **LLM (required for AI scoring and tailoring)**
+
+    ```bash
+    # Model to use — defaults to google/gemini-3-flash-preview
+    MODEL=google/gemini-3-flash-preview
+
+    # API key for your chosen provider
+    LLM_API_KEY=your_api_key_here
+    ```
+
+    **RxResume (required for PDF generation)**
+
+    ```bash
+    # Leave blank to use the public hosted instance at https://v4.rxresu.me
+    # RXRESUME_URL=
+
+    RXRESUME_EMAIL=your_email@example.com
+    RXRESUME_PASSWORD=your_password_here
+    ```
+
+    **Optional: Basic Auth**
+
+    ```bash
+    # Protects all write actions (POST/PATCH/DELETE). Unset = fully unauthenticated.
+    BASIC_AUTH_USER=
+    BASIC_AUTH_PASSWORD=
+    ```
+
+    **Optional: Public base URL**
+
+    ```bash
+    # Set this when running behind a reverse proxy so PDF tracer links resolve correctly.
+    JOBOPS_PUBLIC_BASE_URL=https://jobops.example.com
+    ```
+
+    See [Environment variables](/configuration/environment-variables) for the full reference.
+  </Step>
+
+  <Step title="Start the container">
+    ```bash
+    docker compose up -d
+    ```
+
+    Docker pulls the pre-built image from `ghcr.io/dakheera47/job-ops:latest` and starts the service in the background. The first pull may take a minute or two.
+  </Step>
+
+  <Step title="Open the dashboard">
+    Navigate to [http://localhost:3005](http://localhost:3005).
+
+    On first launch, the onboarding wizard walks you through LLM configuration, resume setup, and search preferences. See the [onboarding guide](/getting-started/onboarding) for a step-by-step walkthrough.
+  </Step>
+</Steps>
+
+## Port mapping
+
+The container exposes port `3001` internally and maps it to `3005` on your host:
+
+```yaml
+ports:
+  - "3005:3001"
+```
+
+If port `3005` conflicts with another service, change the host-side port:
+
+```yaml
+ports:
+  - "3100:3001"
+```
+
+## Data persistence
+
+JobOps stores its SQLite database and generated PDFs in `./data` on your host machine, mounted into the container at `/app/data`:
+
+```yaml
+volumes:
+  - ./data:/app/data
+```
+
+The `data/` directory is created automatically. Back it up to preserve your job history, application statuses, and generated PDFs.
+
+## Health check
+
+The container includes a built-in health check:
+
+```yaml
+healthcheck:
+  test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 10s
+```
+
+You can query the endpoint directly to verify the service is up:
+
+```bash
+curl http://localhost:3005/health
+```
+
+## Updating
+
+Pull the latest image and restart:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Migrations run automatically on startup — your data is preserved.
+
+## Full docker-compose.yml reference
+
+```yaml
+services:
+  job-ops:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/dakheera47/job-ops:latest
+    container_name: job-ops
+    ports:
+      - "3005:3001"
+    volumes:
+      # Persist database and generated PDFs
+      - ./data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - PYTHON_PATH=/usr/bin/python3
+    env_file:
+      - path: ./.env
+        required: false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+```
+
+## Next steps
+
+Once JobOps is running, complete the onboarding wizard to configure your LLM provider and resume profile, then run your first pipeline.
+
+<CardGroup cols={2}>
+  <Card title="Onboarding" icon="wand" href="/getting-started/onboarding">
+    Configure your LLM, upload your resume, and run your first pipeline.
+  </Card>
+  <Card title="Gmail OAuth setup" icon="mail" href="/getting-started/gmail-oauth-setup">
+    Connect Gmail to enable automatic inbox tracking.
+  </Card>
+</CardGroup>

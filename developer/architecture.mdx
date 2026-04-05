@@ -1,0 +1,221 @@
+---
+title: "Architecture"
+description: "How Job Ops is structured: monorepo layout, orchestrator internals, extractor system, database, and real-time pipeline streaming."
+---
+
+Job Ops is a self-hosted, Docker-based job hunting pipeline. A single Docker container runs both the Express API and a compiled React SPA, backed by a SQLite database. Job discovery is handled by a set of TypeScript extractor packages and a Python-JobSpy wrapper.
+
+## High-level overview
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                     Browser / Client                    │
+│           React SPA  (Vite, port 5173 in dev)           │
+└────────────────────────────┬────────────────────────────┘
+                             │ HTTP / SSE
+┌────────────────────────────▼────────────────────────────┐
+│                    Orchestrator                         │
+│   Express API  (port 3001)  +  Static SPA (prod)       │
+│                                                         │
+│   ┌──────────────┐   ┌────────────────────────────┐    │
+│   │  API Routes  │   │       Pipeline Runner       │    │
+│   │  /api/*      │   │  discover → score → select  │    │
+│   │              │   │       → process             │    │
+│   └──────┬───────┘   └──────────────┬─────────────┘    │
+│          │                          │                   │
+│   ┌──────▼──────────────────────────▼─────────────┐    │
+│   │              SQLite (better-sqlite3)           │    │
+│   │              Drizzle ORM + migrations          │    │
+│   └───────────────────────────────────────────────┘    │
+└──────────────────────┬──────────────────────────────────┘
+                       │ HTTP / subprocess
+┌──────────────────────▼──────────────────────────────────┐
+│                    Extractor Packages                   │
+│                                                         │
+│   TypeScript extractors     Python JobSpy wrapper       │
+│   ┌────────────────┐        ┌──────────────────────┐   │
+│   │  gradcracker   │        │  jobspy              │   │
+│   │  hiringcafe    │        │  (Glassdoor, Indeed, │   │
+│   │  ukvisajobs    │        │   LinkedIn, …)       │   │
+│   │  workingnomads │        └──────────────────────┘   │
+│   └────────────────┘                                    │
+└─────────────────────────────────────────────────────────┘
+```
+
+## Monorepo structure
+
+The repository is an npm workspace monorepo managed from the root `package.json`. Node 22 is the target runtime (pinned via Volta).
+
+```
+job-ops/
+├── orchestrator/          # Express API + React SPA (Vite)
+├── shared/                # Shared TypeScript types and utilities
+├── extractors/
+│   ├── gradcracker/       # TypeScript extractor
+│   ├── hiringcafe/        # TypeScript extractor
+│   ├── ukvisajobs/        # TypeScript extractor
+│   ├── workingnomads/     # TypeScript extractor
+│   └── jobspy/            # Python-JobSpy wrapper (Glassdoor, Indeed, LinkedIn)
+├── docs-site/             # Docusaurus documentation site
+├── docker-compose.yml     # Single-container production setup
+├── package.json           # Workspace root — shared scripts and devDependencies
+├── AGENTS.md              # Server-side coding standards
+└── CONTRIBUTING.md        # Contributor workflow
+```
+
+### Key root scripts
+
+| Script | Purpose |
+|--------|---------|
+| `npm ci` | Install all workspace dependencies |
+| `npm run check:types:shared` | Type-check the `shared` package |
+| `npm run docs:dev` | Start the Docusaurus docs site |
+| `./orchestrator/node_modules/.bin/biome ci .` | Lint and format check (CI-parity) |
+
+## Orchestrator
+
+The orchestrator is the core of Job Ops. It is a single Node.js process that serves both the API and the static client build.
+
+```
+orchestrator/
+├── src/
+│   ├── server/
+│   │   ├── api/
+│   │   │   ├── routes.ts          # Root router — mounts all sub-routers
+│   │   │   └── routes/            # One file per resource group
+│   │   ├── infra/
+│   │   │   ├── errors.ts          # AppError, typed codes, helpers
+│   │   │   ├── http.ts            # ok(), fail(), okWithMeta() helpers
+│   │   │   ├── logger.ts          # Shared structured logger
+│   │   │   ├── request-context.ts # x-request-id propagation
+│   │   │   └── sse.ts             # Centralized SSE helpers
+│   │   ├── pipeline/              # Pipeline orchestration logic
+│   │   ├── repositories/          # Database access layer (Drizzle)
+│   │   ├── services/              # Domain logic (scorer, ghostwriter, etc.)
+│   │   └── extractors/            # Extractor registry + health checks
+│   └── client/                    # React SPA (Vite)
+│       └── lib/
+│           └── sse.ts             # Client-side SSE helper (EventSource)
+├── drizzle/                       # Migration files
+└── package.json
+```
+
+### Express server
+
+The Express server mounts the API router at `/api` and serves the compiled React SPA for all other paths in production. The Docker container exposes port `3001` (mapped to `3005` by default in `docker-compose.yml`).
+
+### React SPA
+
+The client is a Vite-built React application. In development it runs on `http://localhost:5173` with a proxy to the API on `http://localhost:3001`. In production the compiled output is served directly by Express.
+
+## Database
+
+Job Ops uses **SQLite** via **better-sqlite3** (synchronous, low-overhead) with **Drizzle ORM** for schema definition and migrations.
+
+- Database file and generated PDFs are persisted in the `./data` volume.
+- Run migrations with `npm --workspace orchestrator run db:migrate`.
+- If you encounter a `better-sqlite3` Node ABI mismatch in tests, rebuild it: `npm --workspace orchestrator rebuild better-sqlite3`.
+
+## Pipeline
+
+The pipeline is the central workflow that turns raw job listings into tailored application materials.
+
+```
+discover  →  score  →  select  →  process
+```
+
+| Step | What happens |
+|------|-------------|
+| **discover** | Each enabled extractor fetches job listings and writes them to the database with `status: "discovered"`. |
+| **score** | An LLM scores each discovered job for suitability against your resume profile (0–100). |
+| **select** | The top-N jobs above a configurable minimum score are selected for processing. |
+| **process** | For each selected job: the orchestrator generates a tailored resume summary, headline, and skills; renders the PDF; and updates the job's status to `"ready"`. |
+
+You trigger the pipeline via `POST /api/pipeline/run`. Progress streams in real time over SSE at `GET /api/pipeline/progress`. Cancel a running pipeline with `POST /api/pipeline/cancel`.
+
+### Job lifecycle
+
+```
+discovered  →  (processing)  →  ready  →  applied  →  in_progress
+                                        ↘  skipped
+                                        ↘  expired
+```
+
+Outcomes (set after application): `offer_accepted`, `offer_declined`, `rejected`, `withdrawn`, `no_response`, `ghosted`.
+
+## Extractor architecture
+
+Extractors are independent packages under `extractors/`. Each TypeScript extractor exports a manifest that the orchestrator's **extractor registry** discovers at startup.
+
+### TypeScript extractors
+
+Each TypeScript extractor (Gradcracker, HiringCafe, UKVisaJobs, WorkingNomads) is an npm workspace package with its own `package.json` and type-check script. The orchestrator imports them directly.
+
+### Python-JobSpy wrapper
+
+The `extractors/jobspy` package is a Python script that wraps the `python-jobspy` library to fetch from Glassdoor, Indeed, LinkedIn, and other sources. The orchestrator spawns it as a subprocess. The venv is auto-detected at `extractors/jobspy/.venv` — you do not need to set `PYTHON_PATH` in development.
+
+### Extractor health checks
+
+`GET /api/:source/health` runs a live health check for a given extractor source and returns an `ExtractorHealthResponse` (status, duration, jobs validated/returned, cache age).
+
+## Shared types package
+
+The `shared` package (`shared/src/types/`) is the single source of truth for types used by both the orchestrator server and the React client. Key modules:
+
+| Module | Contents |
+|--------|---------|
+| `types/jobs.ts` | `Job`, `JobListItem`, `JobStatus`, `ApplicationStage`, `JobOutcome`, `StageEvent` |
+| `types/api.ts` | `ApiResponse<T>`, `ApiMeta`, `TracerAnalyticsResponse`, `ExtractorHealthResponse` |
+
+Import shared types in both server and client code:
+
+```typescript
+import type { Job, JobStatus } from "@shared/types";
+import type { ApiResponse } from "@shared/types";
+```
+
+Type-check the shared package independently:
+
+```bash
+npm run check:types:shared
+```
+
+## Real-time pipeline progress (SSE)
+
+The orchestrator uses **Server-Sent Events (SSE)** for real-time updates. Two centralized helpers keep SSE usage consistent:
+
+- **Server:** `orchestrator/src/server/infra/sse.ts` — `setupSse()`, `writeSseData()`, `startSseHeartbeat()`
+- **Client:** `orchestrator/src/client/lib/sse.ts` — `EventSource` subscription, open/message/error plumbing
+
+SSE endpoints:
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/pipeline/progress` | Live pipeline step-by-step progress |
+| `POST /api/jobs/actions/stream` | Per-job progress for bulk actions (skip, rescore, move to ready) |
+| `POST /api/jobs/:id/chat/messages` | Streaming LLM tokens from the Ghostwriter |
+
+<Note>
+  Do not duplicate raw SSE setup (`Content-Type`, `Connection`, heartbeat loops) when these helpers apply. Keep feature payload types domain-local but reuse the shared transport plumbing.
+</Note>
+
+## Docker deployment
+
+The production deployment is a single container defined in `docker-compose.yml`:
+
+```yaml
+services:
+  job-ops:
+    image: ghcr.io/dakheera47/job-ops:latest
+    ports:
+      - "3005:3001"
+    volumes:
+      - ./data:/app/data    # database + generated PDFs
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - PYTHON_PATH=/usr/bin/python3
+```
+
+The container uses Docker Compose `develop.watch` for live reload during active development — source changes to `orchestrator/src` and `extractors/*/src` are synced and trigger a restart without a full rebuild.

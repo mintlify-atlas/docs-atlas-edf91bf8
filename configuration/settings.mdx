@@ -1,0 +1,203 @@
+---
+title: "Settings panel"
+description: "Configure Job Ops at runtime through the built-in Settings panel — no container restart needed."
+---
+
+The Settings panel lets you change most configuration values while Job Ops is running. Changes take effect immediately and are persisted in the local database.
+
+When an environment variable and a Settings panel value both exist for the same setting, the **Settings panel value takes precedence**. To reset a setting to its environment variable default, clear the field in the Settings panel.
+
+<Note>
+  Settings that map to environment variables (such as `rxresumeEmail`, `llmApiKey`) can be edited in the Settings panel. The updated value is written to the database and applied immediately without a container restart.
+</Note>
+
+---
+
+## Search
+
+These settings control what the pipeline searches for and where.
+
+<ParamField path="searchTerms" type="string[]" default='["web developer"]'>
+  List of job titles or keywords to search for. Each term is run as a separate search query. Separate terms with `|` in the `JOBSPY_SEARCH_TERMS` environment variable, or manage as a list in the Settings panel.
+
+  Maximum 100 terms, each up to 200 characters.
+</ParamField>
+
+<ParamField path="workplaceTypes" type="string[]" default='["remote", "hybrid", "onsite"]'>
+  Filter by workplace arrangement. Accepted values: `remote`, `hybrid`, `onsite`. At least one value must be selected.
+</ParamField>
+
+<ParamField path="searchCities" type="string">
+  City or region to target in job searches (e.g. `London`, `Manchester`). Maps to `JOBSPY_LOCATION` or `SEARCH_CITIES` in the environment.
+</ParamField>
+
+<ParamField path="blockedCompanyKeywords" type="string[]" default="[]">
+  List of keywords to filter out company names. Any job whose company name contains one of these strings (case-insensitive) is skipped before scoring. Useful for excluding staffing agencies or known poor employers.
+
+  Maximum 200 entries, each up to 200 characters.
+</ParamField>
+
+---
+
+## Pipeline
+
+<ParamField path="jobspyResultsWanted" type="number" default="200">
+  Total number of job listings to request per pipeline run. Accepted range: 1–1000. Maps to `JOBSPY_RESULTS_WANTED`.
+</ParamField>
+
+<ParamField path="jobspyCountryIndeed" type="string" default="UK">
+  Country code for Indeed searches (e.g. `UK`, `USA`, `Canada`). Maps to `JOBSPY_COUNTRY_INDEED`.
+</ParamField>
+
+---
+
+## Scoring
+
+<ParamField path="scoringInstructions" type="string">
+  Additional instructions injected into the scoring prompt. Use this to tell the LLM about your priorities, deal-breakers, or context that isn't captured in your resume (e.g. "Prefer roles at early-stage startups" or "Deprioritise roles requiring a security clearance").
+
+  Maximum 4000 characters.
+</ParamField>
+
+<ParamField path="autoSkipScoreThreshold" type="number">
+  Jobs that score below this threshold are automatically skipped and do not proceed to the tailoring step. Set to `0` to process all jobs regardless of score. Leave unset to disable auto-skip.
+
+  Accepted range: 0–100.
+</ParamField>
+
+<ParamField path="penalizeMissingSalary" type="boolean" default="false">
+  When enabled, jobs that do not include salary information receive a score penalty.
+</ParamField>
+
+<ParamField path="missingSalaryPenalty" type="number" default="10">
+  Number of points deducted from the score when a job has no salary and `penalizeMissingSalary` is enabled. Accepted range: 0–100.
+</ParamField>
+
+---
+
+## Tailoring
+
+These settings control the LLM prompts used during resume tailoring. The defaults are carefully crafted templates — change them only if you have a specific reason.
+
+<ParamField path="ghostwriterSystemPromptTemplate" type="string">
+  System prompt used for all ghostwriter and tailoring LLM calls. Supports template variables for your profile and the job description. Maximum 12 000 characters.
+</ParamField>
+
+<ParamField path="tailoringPromptTemplate" type="string">
+  Prompt template for the resume tailoring step. Controls how the LLM rewrites your resume sections to match the job description. Maximum 12 000 characters.
+</ParamField>
+
+<ParamField path="scoringPromptTemplate" type="string">
+  Prompt template for the job scoring step. Controls how the LLM evaluates fit between your profile and the job. Maximum 12 000 characters.
+</ParamField>
+
+---
+
+## Output style
+
+These settings influence the tone and language of AI-generated resume content.
+
+<ParamField path="chatStyleTone" type="string" default="professional">
+  Tone for generated text (e.g. `professional`, `confident`, `concise`). Maps to `CHAT_STYLE_TONE`.
+</ParamField>
+
+<ParamField path="chatStyleFormality" type="string" default="medium">
+  Formality level (e.g. `low`, `medium`, `high`). Maps to `CHAT_STYLE_FORMALITY`.
+</ParamField>
+
+<ParamField path="chatStyleConstraints" type="string">
+  Free-form writing constraints injected into all output prompts (e.g. "Do not use first-person pronouns"). Maximum 4000 characters. Maps to `CHAT_STYLE_CONSTRAINTS`.
+</ParamField>
+
+<ParamField path="chatStyleDoNotUse" type="string">
+  Comma-separated list of words or phrases the LLM should avoid (e.g. `passionate, driven, rockstar`). Maximum 1000 characters. Maps to `CHAT_STYLE_DO_NOT_USE`.
+</ParamField>
+
+<ParamField path="chatStyleLanguageMode" type="string" default="manual">
+  How the output language is chosen. Accepted values:
+
+  - `manual` — Use the language set in `chatStyleManualLanguage`.
+  - `match-resume` — Automatically match the language detected in your base resume.
+
+  Maps to `CHAT_STYLE_LANGUAGE_MODE`.
+</ParamField>
+
+<ParamField path="chatStyleManualLanguage" type="string" default="english">
+  Language to use for generated content when `chatStyleLanguageMode` is `manual`. Accepted values: `english`, `german`, `french`, `spanish`. Maps to `CHAT_STYLE_MANUAL_LANGUAGE`.
+</ParamField>
+
+<ParamField path="chatStyleSummaryMaxWords" type="number">
+  Maximum word count for generated resume summaries. Leave unset for no limit. Accepted range: 1–500.
+</ParamField>
+
+<ParamField path="chatStyleMaxKeywordsPerSkill" type="number">
+  Maximum number of keywords listed under each skill entry. Leave unset for no limit. Accepted range: 1–50.
+</ParamField>
+
+---
+
+## PDF
+
+<ParamField path="pdfRenderer" type="string" default="rxresume">
+  PDF generation backend. Accepted values:
+
+  - `rxresume` — Export PDFs using RxResume's built-in renderer.
+  - `latex` — Generate PDFs locally using a LaTeX template (Jake template).
+</ParamField>
+
+<ParamField path="rxresumeMode" type="string" default="v5">
+  RxResume API version to use for PDF export and resume management. Accepted values: `v4`, `v5`. Maps to `RXRESUME_MODE`.
+</ParamField>
+
+---
+
+## Backup
+
+Job Ops can create automatic SQLite database backups on a daily schedule.
+
+<ParamField path="backupEnabled" type="boolean" default="false">
+  Enable automatic daily database backups.
+</ParamField>
+
+<ParamField path="backupHour" type="number" default="2">
+  Hour of day (UTC, 0–23) at which the daily backup runs.
+</ParamField>
+
+<ParamField path="backupMaxCount" type="number" default="5">
+  Maximum number of backup files to retain. When this limit is reached, the oldest backup is deleted before creating a new one. Accepted range: 1–5.
+</ParamField>
+
+---
+
+## Display
+
+<ParamField path="showSponsorInfo" type="boolean" default="true">
+  Show visa sponsorship information on job listings (where available).
+</ParamField>
+
+<ParamField path="renderMarkdownInJobDescriptions" type="boolean" default="true">
+  Render Markdown formatting in job description text. Disable to show plain text.
+</ParamField>
+
+---
+
+## How env vars and UI settings interact
+
+The settings system has two layers:
+
+1. **Environment variables** — read at startup from your `.env` file. These become the default values.
+2. **UI settings (database overrides)** — values you save in the Settings panel. These override the environment variable defaults at runtime.
+
+```
+env var (startup default)
+        ↓
+    [UI override in DB]  ← takes precedence when set
+        ↓
+    effective value used by the pipeline
+```
+
+Clearing a field in the Settings panel removes the database override and falls back to the environment variable value. If no environment variable is set either, the built-in code default applies.
+
+<Tip>
+  You do not need to restart the container after changing a setting in the UI. The change is applied immediately on the next pipeline run or API call.
+</Tip>

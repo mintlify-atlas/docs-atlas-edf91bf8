@@ -1,0 +1,102 @@
+{
+  "projectType": "saas",
+  "projectName": "Job Ops",
+  "projectDescription": "A self-hosted, Docker-based job hunting pipeline that scrapes job boards, AI-scores suitability, tailors resumes, and tracks application emails automatically.",
+  "theme": "aspen",
+  "primaryColor": "#8c9494",
+  "lightColor": "#242425",
+  "darkColor": "#e5e5e6",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "getting-started/self-hosting",
+              "getting-started/gmail-oauth-setup",
+              "getting-started/onboarding"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/pipeline",
+              "features/ai-scoring",
+              "features/resume-tailoring",
+              "features/post-application-tracking",
+              "features/job-chat"
+            ]
+          },
+          {
+            "group": "Extractors",
+            "pages": [
+              "extractors/overview",
+              "extractors/supported-sources",
+              "extractors/add-extractor"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/environment-variables",
+              "configuration/llm-providers",
+              "configuration/settings",
+              "configuration/webhooks"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Developer",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "developer/contributing",
+              "developer/architecture",
+              "developer/api-reference"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": [
+              "troubleshooting/common-problems",
+              "troubleshooting/faq"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Universal job board scraping (LinkedIn, Indeed, Glassdoor, Adzuna, Hiring Cafe, startup.jobs, Working Nomads, Gradcracker, UK Visa Jobs)",
+    "AI scoring (0–100) of job suitability against user profile using configurable LLM (OpenAI, OpenRouter, Gemini, Ollama, LM Studio)",
+    "Automatic resume tailoring with custom summaries and keyword optimization via RxResume v4/v5 or local LaTeX",
+    "Gmail integration for automatic post-application tracking (interview, offer, rejection auto-detection)",
+    "Ghostwriter AI chat per job for cover letters and application assistance",
+    "Self-hosted with SQLite, Docker-based, no SaaS fees — data stays local",
+    "Tracer links for tracking which resume version was used per application",
+    "Visa sponsorship job discovery with UK Visa Jobs extractor",
+    "Webhook notifications on pipeline and job completion events",
+    "Basic Auth support for write-access protection"
+  ],
+  "publicApiSurface": [
+    "GET/POST /api/jobs — list and manage tracked jobs",
+    "GET/POST /api/jobs/:id/chat — Ghostwriter AI chat per job",
+    "POST /api/pipeline/run — trigger a pipeline run",
+    "GET /api/pipeline/status — stream pipeline progress via SSE",
+    "GET/PATCH /api/settings — read and update app settings",
+    "GET/POST /api/profile — manage resume profile",
+    "GET/POST /api/manual-jobs — add jobs manually",
+    "GET /api/post-application — list post-application providers and reviews",
+    "GET /api/visa-sponsors — list visa sponsor data",
+    "GET /api/backups — manage database backups",
+    "POST /api/webhook — receive external webhook events",
+    "GET /api/tracer-links — list tracer links for PDF tracking",
+    "GET /api/extractor-health — check extractor availability",
+    "GET /api/onboarding — onboarding wizard state"
+  ]
+}

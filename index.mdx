@@ -1,97 +1,65 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Job Ops — DevOps for Job Hunting"
+description: "A self-hosted pipeline that scrapes job boards, AI-scores suitability, tailors your resume, and tracks application emails — automatically."
 ---
 
-## Setting up
+Job Ops applies DevOps principles to your job search. It scrapes major job boards, ranks roles against your profile using AI, generates tailored resumes, and watches your inbox for recruiter replies — all running on your own infrastructure with your data staying local.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Self-Hosting Guide" icon="docker" href="/getting-started/self-hosting">
+    Get Job Ops running with Docker in under 10 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Pipeline Overview" icon="diagram-project" href="/features/pipeline">
+    Understand how the scrape → score → tailor → track pipeline works.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Extractor Sources" icon="globe" href="/extractors/supported-sources">
+    LinkedIn, Indeed, Glassdoor, Adzuna, and 5 more supported boards.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="LLM Configuration" icon="microchip-ai" href="/configuration/llm-providers">
+    Connect OpenAI, Gemini, OpenRouter, Ollama, or any OpenAI-compatible endpoint.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Search">
+    Job Ops scrapes job boards for roles matching your search terms, location, and workplace preferences. Runs on a schedule or on demand.
+  </Step>
+  <Step title="Score">
+    Each job is scored 0–100 by your chosen LLM against your resume profile. Jobs below your threshold are automatically skipped.
+  </Step>
+  <Step title="Tailor">
+    For top matches, the AI generates a custom resume summary and keyword set. RxResume (or local LaTeX) exports a tailored PDF per job.
+  </Step>
+  <Step title="Track">
+    Connect Gmail to automatically detect interview invites, offers, and rejections — and update each job's status in the dashboard.
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Key features
 
-## Need inspiration?
+<CardGroup cols={2}>
+  <Card title="AI Scoring" icon="star-half-stroke" href="/features/ai-scoring">
+    Rank every job against your profile with a 0–100 suitability score and plain-language reasoning.
+  </Card>
+  <Card title="Resume Tailoring" icon="file-pen" href="/features/resume-tailoring">
+    Auto-generate custom resume summaries and export tailored PDFs for each application.
+  </Card>
+  <Card title="Post-Application Tracking" icon="envelope-open-text" href="/features/post-application-tracking">
+    Gmail integration to auto-detect interview, offer, and rejection emails.
+  </Card>
+  <Card title="Job Chat (Ghostwriter)" icon="comments" href="/features/job-chat">
+    AI chat per job listing for cover letters, prep notes, and application strategy.
+  </Card>
+  <Card title="Visa Sponsorship Jobs" icon="passport" href="/extractors/supported-sources">
+    Dedicated extractor for UK visa-sponsored roles, with sponsor matching.
+  </Card>
+  <Card title="Webhooks" icon="webhook" href="/configuration/webhooks">
+    Fire webhooks on pipeline completion and individual job events.
+  </Card>
+</CardGroup>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  Job Ops is self-hosted and open source under AGPLv3 + Commons Clause. Your data never leaves your machine. A hosted cloud version is coming — [join the waitlist](https://try.jobops.app).
+</Note>

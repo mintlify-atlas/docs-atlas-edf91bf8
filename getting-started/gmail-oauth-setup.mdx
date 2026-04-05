@@ -1,0 +1,165 @@
+---
+title: Gmail OAuth setup
+description: Connect Gmail to JobOps so the Smart Router can automatically detect interview invitations, offers, and rejections in your inbox.
+---
+
+Gmail OAuth is optional, but it unlocks the most powerful feature in JobOps: automatic post-application tracking. Once connected, an AI "Smart Router" reads incoming emails and updates your application statuses without any manual intervention.
+
+- "We'd like to interview you..." → status set to **Interviewing**
+- "Unfortunately..." → status set to **Rejected**
+
+<Note>
+  If you do not connect Gmail, you can still track applications manually. You simply won't get automatic inbox-to-status updates.
+</Note>
+
+## How it works
+
+JobOps acts as an OAuth client against Google's API. You create credentials in Google Cloud Console, add them to your `.env`, and then authorize the connection from the JobOps UI. JobOps stores a refresh token in its local SQLite database — no credentials leave your machine.
+
+The required Gmail scope is `https://www.googleapis.com/auth/gmail.readonly`. JobOps only reads your inbox; it never sends email on your behalf.
+
+## Step 1: Create a Google Cloud project
+
+<Steps>
+  <Step title="Open Google Cloud Console">
+    Go to [https://console.cloud.google.com](https://console.cloud.google.com) and sign in with the Google account whose Gmail inbox you want to monitor.
+  </Step>
+
+  <Step title="Create or select a project">
+    Click the project selector at the top of the page and either select an existing project or create a new one (for example, `job-ops`).
+  </Step>
+
+  <Step title="Enable the Gmail API">
+    In the left sidebar, go to **APIs & Services → Library**. Search for **Gmail API** and click **Enable**.
+  </Step>
+</Steps>
+
+## Step 2: Configure the OAuth consent screen
+
+<Steps>
+  <Step title="Open the consent screen">
+    Go to **APIs & Services → OAuth consent screen**.
+  </Step>
+
+  <Step title="Choose user type">
+    Select **External** and click **Create**.
+  </Step>
+
+  <Step title="Fill in app information">
+    - **App name**: anything descriptive, for example `JobOps`
+    - **User support email**: your email address
+    - **Developer contact information**: your email address
+
+    Click **Save and continue**.
+  </Step>
+
+  <Step title="Add the Gmail scope">
+    On the **Scopes** screen, click **Add or remove scopes**. Search for `gmail.readonly` and select `https://www.googleapis.com/auth/gmail.readonly`. Click **Update**, then **Save and continue**.
+  </Step>
+
+  <Step title="Add a test user">
+    On the **Test users** screen, click **Add users** and enter the Gmail address you want to connect. Click **Save and continue**.
+
+    <Note>
+      While your app is in **Testing** status, only added test users can authorize it. This is fine for self-hosted use — you only need to authorize your own account.
+    </Note>
+  </Step>
+</Steps>
+
+## Step 3: Create OAuth credentials
+
+<Steps>
+  <Step title="Open Credentials">
+    Go to **APIs & Services → Credentials** and click **Create credentials → OAuth client ID**.
+  </Step>
+
+  <Step title="Set application type">
+    Select **Web application** and give it a name.
+  </Step>
+
+  <Step title="Add the redirect URI">
+    Under **Authorized redirect URIs**, add:
+
+    ```
+    http://localhost:3005/oauth/gmail/callback
+    ```
+
+    If you're running JobOps behind a reverse proxy or on a remote server, use your public URL instead:
+
+    ```
+    https://jobops.example.com/oauth/gmail/callback
+    ```
+
+    <Warning>
+      The redirect URI here must exactly match the value you set in `GMAIL_OAUTH_REDIRECT_URI` (or the default derived from your host). A mismatch will cause the OAuth flow to fail with a `redirect_uri_mismatch` error from Google.
+    </Warning>
+  </Step>
+
+  <Step title="Copy your credentials">
+    Click **Create**. Google shows your **Client ID** and **Client Secret** — copy both.
+  </Step>
+</Steps>
+
+## Step 4: Add credentials to your `.env`
+
+Open your `.env` file and add the following variables:
+
+```bash
+# Required to connect Gmail from the UI
+GMAIL_OAUTH_CLIENT_ID=your_client_id_here
+GMAIL_OAUTH_CLIENT_SECRET=your_client_secret_here
+
+# Optional: override the default callback URL
+# Defaults to <request-origin>/oauth/gmail/callback
+# GMAIL_OAUTH_REDIRECT_URI=http://localhost:3005/oauth/gmail/callback
+```
+
+Then restart the container to pick up the new variables:
+
+```bash
+docker compose up -d
+```
+
+## Step 5: Connect Gmail from the UI
+
+<Steps>
+  <Step title="Open the Post-Application Tracking settings">
+    In the JobOps dashboard, navigate to **Settings → Post-Application Tracking** (or the equivalent inbox/provider section).
+  </Step>
+
+  <Step title="Click Connect Gmail">
+    Click the **Connect Gmail** button. JobOps calls `/api/post-application/providers/gmail/oauth/start` to generate an authorization URL and redirects you to Google's consent screen.
+  </Step>
+
+  <Step title="Authorize access">
+    Sign in with the Gmail account you added as a test user. Grant the `gmail.readonly` permission when prompted.
+  </Step>
+
+  <Step title="Confirm the connection">
+    Google redirects back to JobOps at `/oauth/gmail/callback`. JobOps exchanges the authorization code for a refresh token and stores it locally. You should see the connected Gmail address in the UI.
+  </Step>
+</Steps>
+
+## Verifying the connection
+
+After connecting, trigger a manual sync from the UI to confirm JobOps can read your inbox. Any existing recruiter emails are matched against your applied jobs and statuses are updated accordingly.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="redirect_uri_mismatch error from Google">
+    The redirect URI in your Google Cloud credentials does not match what JobOps sends. Make sure the URI registered in Google Cloud Console exactly matches the value in `GMAIL_OAUTH_REDIRECT_URI`, or the default `http://localhost:3005/oauth/gmail/callback` if the variable is unset.
+  </Accordion>
+
+  <Accordion title="'Gmail OAuth is not configured' error in the UI">
+    JobOps could not find `GMAIL_OAUTH_CLIENT_ID` or `GMAIL_OAUTH_CLIENT_SECRET` in the environment. Verify both variables are set in `.env` and that you restarted the container after editing the file.
+  </Accordion>
+
+  <Accordion title="OAuth state is invalid or expired">
+    The authorization flow took longer than 10 minutes (the default OAuth state TTL). Start the flow again by clicking **Connect Gmail** in the UI.
+  </Accordion>
+
+  <Accordion title="Google did not return a refresh token">
+    This happens when you've previously authorized the app and Google skips the consent screen. Go to [https://myaccount.google.com/permissions](https://myaccount.google.com/permissions), remove the JobOps app, and run the OAuth flow again so Google issues a new refresh token.
+  </Accordion>
+</AccordionGroup>

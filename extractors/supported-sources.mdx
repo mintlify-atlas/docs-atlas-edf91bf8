@@ -1,0 +1,192 @@
+---
+title: 'Supported sources'
+description: 'All built-in Job Ops extractors, their configuration variables, and what each source specialises in.'
+---
+
+Job Ops ships nine pipeline sources. The table below gives a quick summary, followed by per-extractor configuration details.
+
+## Source summary
+
+| Source | Label | Type | Credentials required | Specialty |
+|--------|-------|------|---------------------|-----------|
+| `linkedin` | LinkedIn | Python (JobSpy) | None | Global / general |
+| `indeed` | Indeed | Python (JobSpy) | None | Global / general |
+| `glassdoor` | Glassdoor | Python (JobSpy) | None | Global / general |
+| `adzuna` | Adzuna | TypeScript | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Multi-country API |
+| `ukvisajobs` | UK Visa Jobs | TypeScript | `UKVISAJOBS_EMAIL`, `UKVISAJOBS_PASSWORD` | UK visa sponsorship |
+| `gradcracker` | Gradcracker | TypeScript | None | STEM / graduates (UK only) |
+| `startupjobs` | startup.jobs | TypeScript | None | Startup-focused remote roles |
+| `hiringcafe` | Hiring Cafe | TypeScript | None | Global / general |
+| `workingnomads` | Working Nomads | TypeScript | None | Remote-only curated jobs |
+
+<Info>
+  Sources marked **UK only** (`gradcracker`, `ukvisajobs`) are filtered to the UK and will not produce results for other country selections.
+</Info>
+
+---
+
+## LinkedIn, Indeed, and Glassdoor (JobSpy)
+
+These three sources are provided by a single **Python-based** extractor (`id: jobspy`) that wraps [python-jobspy](https://github.com/Bunsly/JobSpy). You can enable any combination of them in the same pipeline run.
+
+**Runtime requirements**: Python 3 must be available. During development, create and activate a virtual environment at `extractors/jobspy/.venv`:
+
+```bash
+python3 -m venv extractors/jobspy/.venv
+extractors/jobspy/.venv/bin/pip install -r extractors/jobspy/requirements.txt
+```
+
+The runner auto-detects the venv. In Docker, Python is pre-configured.
+
+### Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `JOBSPY_IS_REMOTE` | `0` | Set to `1` to filter for remote-only jobs. Automatically set to `1` when the run's workplace type filter is remote-only. |
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `jobspyResultsWanted` | `200` | Maximum number of results per search term per site. |
+| `jobspyCountryIndeed` | `UK` | Country code used by Indeed and Glassdoor (e.g. `UK`, `USA`, `canada`). |
+| `searchCities` | _(none)_ | City or location string passed to JobSpy (e.g. `London`). Falls back to `jobspyLocation`. |
+
+---
+
+## Adzuna
+
+**Source ID**: `adzuna` | **Type**: TypeScript | **Website**: [adzuna.co.uk](https://www.adzuna.co.uk)
+
+Adzuna exposes a structured search API across multiple countries. The extractor queries the API page-by-page for each search term and maps results to Job Ops records.
+
+### Environment variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `ADZUNA_APP_ID` | Yes | App ID from your [Adzuna developer account](https://developer.adzuna.com). |
+| `ADZUNA_APP_KEY` | Yes | API key from your Adzuna developer account. |
+
+<Warning>
+  Without both `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`, the health check will immediately report the extractor as unhealthy and the source will be skipped during pipeline runs.
+</Warning>
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `adzunaMaxJobsPerTerm` | `50` | Maximum jobs to collect per search term. |
+| `searchCities` | _(none)_ | City passed to the Adzuna `where` parameter. Falls back to `jobspyLocation`. |
+
+---
+
+## UK Visa Jobs
+
+**Source ID**: `ukvisajobs` | **Type**: TypeScript | **Website**: [my.ukvisajobs.com](https://my.ukvisajobs.com)
+
+This extractor fetches job listings that advertise UK visa sponsorship. Because the site requires authentication, the extractor launches a **headless Camoufox (Playwright Firefox) browser**, signs in with your credentials, captures the session token, and caches it to `storage/ukvisajobs-auth.json`. The cached session is reused until the API signals an expired token, at which point the extractor refreshes automatically.
+
+<Warning>
+  UK Visa Jobs requires a registered account on [my.ukvisajobs.com](https://my.ukvisajobs.com). Without valid credentials the extractor will be reported as unhealthy and skipped.
+</Warning>
+
+### Environment variables
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `UKVISAJOBS_EMAIL` | Yes | Login email for your UK Visa Jobs account. |
+| `UKVISAJOBS_PASSWORD` | Yes | Login password for your UK Visa Jobs account. |
+| `UKVISAJOBS_HEADLESS` | No | Set to `false` to show the browser window during scraping (default: `true`). |
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `ukvisajobsMaxJobs` | `50` | Maximum jobs to fetch per run (hard maximum: 200). |
+
+<Note>
+  The extractor filters results by your search terms if you provide them. If no search terms are configured, it fetches all open jobs up to the cap.
+</Note>
+
+---
+
+## Gradcracker
+
+**Source ID**: `gradcracker` | **Type**: TypeScript | **Website**: [gradcracker.com](https://www.gradcracker.com)
+
+Gradcracker is a UK-specific job board targeting STEM graduates and placement students. The extractor uses a **Crawlee + PlaywrightCrawler + Camoufox** pipeline to crawl search result pages and scrape individual job listings.
+
+### Environment variables
+
+None required.
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `gradcrackerMaxJobsPerTerm` | `50` | Maximum job pages to scrape per search term. |
+
+<Info>
+  Gradcracker is a UK-only source. The extractor ignores the `selectedCountry` value and always targets the UK site.
+</Info>
+
+---
+
+## startup.jobs
+
+**Source ID**: `startupjobs` | **Type**: TypeScript | **Website**: [startup.jobs](https://startup.jobs)
+
+This extractor targets startup and early-stage company roles, with a particular focus on remote positions. It queries the startup.jobs API for each search term and maps the response to Job Ops records.
+
+### Environment variables
+
+None required.
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `startupjobsMaxJobsPerTerm` | `50` | Maximum jobs per search term. Falls back to `jobspyResultsWanted` if set. |
+| `searchCities` | _(none)_ | Location filter. Falls back to `jobspyLocation`. |
+
+---
+
+## Hiring Cafe
+
+**Source ID**: `hiringcafe` | **Type**: TypeScript | **Website**: [hiring.cafe](https://hiring.cafe)
+
+Hiring Cafe provides a broad global job search. The extractor calls the site's search APIs (using a base64-encoded JSON state parameter) for each search term and collects results. City geocoding uses [Nominatim](https://nominatim.openstreetmap.org/) when a city filter is set.
+
+### Environment variables
+
+None required.
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `jobspyResultsWanted` | `200` | Maximum jobs per search term. |
+| `searchCities` | _(none)_ | City filter. Falls back to `jobspyLocation`. |
+
+---
+
+## Working Nomads
+
+**Source ID**: `workingnomads` | **Type**: TypeScript | **Website**: [workingnomads.com](https://www.workingnomads.com)
+
+Working Nomads curates remote-only job listings. The extractor calls the site's public JSON API at `https://www.workingnomads.com/jobsapi/_search` — no browser or authentication required.
+
+<Note>
+  Working Nomads is a remote-only source. If your pipeline run is filtered to hybrid or onsite-only workplace types, this extractor returns no results and is skipped automatically.
+</Note>
+
+### Environment variables
+
+None required.
+
+### Pipeline run settings
+
+| Setting key | Default | Description |
+|-------------|---------|-------------|
+| `jobspyResultsWanted` | `50` | Maximum jobs per search term. |
+| `searchCities` | _(none)_ | Location filter. Falls back to `jobspyLocation`. |

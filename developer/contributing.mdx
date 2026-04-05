@@ -1,0 +1,201 @@
+---
+title: "Contributing"
+description: "How to contribute to Job Ops — bug fixes, extractors, UI/UX improvements, and documentation."
+---
+
+Job Ops welcomes contributions across several areas. This page walks you through local setup, CI-parity checks, and the PR process so you can ship confidently.
+
+## What you can contribute
+
+<CardGroup cols={2}>
+  <Card title="Bug fixes" icon="bug">
+    Reliability improvements and regression fixes across the orchestrator, extractors, and shared packages.
+  </Card>
+  <Card title="Extractors" icon="plug">
+    New job-source integrations or improvements to existing TypeScript and Python-JobSpy extractors.
+  </Card>
+  <Card title="UI/UX" icon="palette">
+    Frontend improvements to the React SPA in `orchestrator/src/client`.
+  </Card>
+  <Card title="Documentation" icon="book">
+    Corrections, additions, and new feature docs in `docs-site/docs`.
+  </Card>
+</CardGroup>
+
+## Choosing a contribution path
+
+Pick the path that matches your change before writing any code.
+
+| Path | Main folders | Start command |
+|------|-------------|---------------|
+| App / API / UI | `orchestrator`, `shared` | `npm --workspace orchestrator run dev` |
+| Extractors | `extractors/*`, sometimes `shared` | Type checks + tests |
+| Docs / content | `docs-site/docs` | `npm run docs:dev` |
+
+## Local setup
+
+<Steps>
+  <Step title="Install dependencies">
+    Run from the repository root:
+
+    ```bash
+    npm ci
+    ```
+  </Step>
+
+  <Step title="Run database migrations">
+    ```bash
+    npm --workspace orchestrator run db:migrate
+    ```
+  </Step>
+
+  <Step title="Start the development server">
+    ```bash
+    npm --workspace orchestrator run dev
+    ```
+
+    This starts both the Express API and the Vite dev server for the React SPA.
+
+    | Service | URL |
+    |---------|-----|
+    | Orchestrator UI | `http://localhost:5173` |
+    | Orchestrator API | `http://localhost:3001` |
+    | Docs site | `http://localhost:3006` |
+  </Step>
+
+  <Step title="Set up the Python venv (extractor work only)">
+    If you are working with extractors that use Glassdoor, Indeed, or LinkedIn (powered by python-jobspy), set up the venv once:
+
+    ```bash
+    python3 -m venv extractors/jobspy/.venv
+    extractors/jobspy/.venv/bin/pip install -r extractors/jobspy/requirements.txt
+    ```
+
+    <Note>
+      The runner auto-detects the venv — you do not need to set `PYTHON_PATH` manually in development.
+    </Note>
+  </Step>
+
+  <Step title="Start the docs site (docs work only)">
+    ```bash
+    npm run docs:dev
+    ```
+  </Step>
+</Steps>
+
+## Making a change
+
+1. Create a branch from `origin/main`.
+2. Keep the PR focused on one change or one problem.
+3. If the change is user-visible, update docs or link the relevant docs update in the same PR.
+4. Include screenshots or short clips for UI changes when helpful.
+5. Mention any tradeoffs or follow-up work in the PR description.
+
+## API response contract
+
+Before editing server routes or services, read `AGENTS.md`. All `/api/*` routes must follow this envelope:
+
+**Success:**
+```json
+{
+  "ok": true,
+  "data": { ... },
+  "meta": { "requestId": "abc-123" }
+}
+```
+
+**Error:**
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Job not found",
+    "details": {}
+  },
+  "meta": { "requestId": "abc-123" }
+}
+```
+
+Use consistent HTTP status / code mapping:
+
+| Status | Code |
+|--------|------|
+| 400 | `INVALID_REQUEST` |
+| 401 | `UNAUTHORIZED` |
+| 403 | `FORBIDDEN` |
+| 404 | `NOT_FOUND` |
+| 408 | `REQUEST_TIMEOUT` |
+| 409 | `CONFLICT` |
+| 422 | `UNPROCESSABLE_ENTITY` |
+| 500 | `INTERNAL_ERROR` |
+| 502 | `UPSTREAM_ERROR` |
+| 503 | `SERVICE_UNAVAILABLE` |
+
+Additional standards from `AGENTS.md`:
+
+- Honor inbound `x-request-id` when present; always return it in the response header and in `meta.requestId`.
+- Use the shared logger (`infra/logger.ts`) in core paths — no raw `console.*` calls.
+- Use the centralized SSE helpers (`orchestrator/src/server/infra/sse.ts`) for streaming — do not duplicate raw SSE setup.
+- Redact sensitive keys (`authorization`, `cookie`, `password`, `secret`, `token`, `apiKey`) before logging.
+
+## CI-parity checks
+
+Run all of these from the repository root before submitting a PR. CI runs on Node 22.
+
+```bash
+./orchestrator/node_modules/.bin/biome ci .
+npm run check:types:shared
+npm --workspace orchestrator run check:types
+npm --workspace gradcracker-extractor run check:types
+npm --workspace ukvisajobs-extractor run check:types
+npm --workspace orchestrator run build:client
+npm --workspace orchestrator run test:run
+```
+
+<Warning>
+  If tests fail with a `better-sqlite3` Node ABI mismatch, rebuild the native module first:
+
+  ```bash
+  npm --workspace orchestrator rebuild better-sqlite3
+  ```
+</Warning>
+
+<Tip>
+  For focused changes, run targeted tests against the files you touched first, then still run the full CI-parity list above before finalizing. A change is valid only when all checks pass without ignored failures.
+</Tip>
+
+## PR guidelines
+
+- One focused change per PR.
+- User-visible changes must include corresponding docs updates or a linked docs PR.
+- Include a brief description of tradeoffs and any follow-up work.
+- Screenshots or recordings help reviewers evaluate UI changes.
+
+## Release process
+
+Releases are driven by GitHub Actions. You do not need to cut releases yourself — maintainers handle this.
+
+<Steps>
+  <Step title="Open the release workflow">
+    Navigate to GitHub Actions and open the `release` workflow.
+  </Step>
+  <Step title="Enter the version">
+    Enter the next version as `x.y.z` (for example, `0.1.30`).
+  </Step>
+  <Step title="Enter an optional title">
+    Optionally enter a separate release title for GitHub (for example, `Google Dorks!`).
+  </Step>
+  <Step title="Run the workflow">
+    The workflow will:
+    - Bump `orchestrator/package.json`
+    - Update `package-lock.json`
+    - Cut the matching Docusaurus docs version
+    - Commit the version bump to `main`
+    - Create and push tag `vX.Y.Z`
+    - Publish the `ghcr.io/dakheera47/job-ops` Docker image for that release
+    - Create the GitHub release
+
+    The app version shown in the UI is sourced from `orchestrator/package.json`, so the release version, tag, and displayed version stay aligned.
+  </Step>
+</Steps>

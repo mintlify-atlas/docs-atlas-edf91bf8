@@ -1,0 +1,799 @@
+---
+title: "API Reference"
+description: "Complete reference for all Job Ops REST API endpoints, request parameters, and response shapes."
+---
+
+All endpoints are served under `/api`. Every response uses the same envelope:
+
+**Success:**
+```json
+{ "ok": true, "data": { ... }, "meta": { "requestId": "abc-123" } }
+```
+
+**Error:**
+```json
+{ "ok": false, "error": { "code": "NOT_FOUND", "message": "Job not found" }, "meta": { "requestId": "abc-123" } }
+```
+
+The `x-request-id` header is always returned and is echoed back in `meta.requestId`. You can supply your own `x-request-id` on any request and it will be honored.
+
+<Note>
+  When `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` are set, **all** `/api/*` endpoints require HTTP Basic Auth. A small number of routes are always public: `GET /api/profile/status` and `POST /api/visa-sponsors/search`. All tracer link analytics routes (`/api/tracer-links/analytics`) always require auth when Basic Auth is enabled.
+</Note>
+
+---
+
+## Jobs
+
+### List jobs
+
+<ResponseField name="GET /api/jobs" type="endpoint">
+  Returns all jobs, with aggregate stats and a revision token for lightweight change detection.
+</ResponseField>
+
+**Query parameters**
+
+<ParamField query="status" type="string">
+  Comma-separated list of statuses to filter by. Valid values: `discovered`, `processing`, `ready`, `applied`, `in_progress`, `skipped`, `expired`. Omit to return all statuses.
+</ParamField>
+
+<ParamField query="view" type="string" default="list">
+  `list` returns lightweight `JobListItem` objects. `full` returns complete `Job` objects.
+</ParamField>
+
+**Response shape**
+
+<ResponseField name="jobs" type="Job[] | JobListItem[]">
+  Array of job objects. Shape depends on the `view` parameter.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Number of jobs returned.
+</ResponseField>
+
+<ResponseField name="byStatus" type="object">
+  Count of jobs grouped by status.
+</ResponseField>
+
+<ResponseField name="revision" type="string">
+  Opaque revision token. Changes whenever the result set changes.
+</ResponseField>
+
+---
+
+### Get job revision
+
+<ResponseField name="GET /api/jobs/revision" type="endpoint">
+  Lightweight change detection — returns only a revision token and counts, without fetching job data.
+</ResponseField>
+
+**Query parameters**
+
+<ParamField query="status" type="string">
+  Comma-separated status filter (same as `GET /api/jobs`).
+</ParamField>
+
+**Response shape**
+
+<ResponseField name="revision" type="string">
+  Opaque revision token.
+</ResponseField>
+
+<ResponseField name="latestUpdatedAt" type="string | null">
+  ISO timestamp of the most recently updated job in the result set.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Total jobs matching the filter.
+</ResponseField>
+
+<ResponseField name="statusFilter" type="string[] | null">
+  The active status filter, or `null` if none was applied.
+</ResponseField>
+
+---
+
+### Get job
+
+<ResponseField name="GET /api/jobs/:id" type="endpoint">
+  Returns a single `Job` by ID.
+</ResponseField>
+
+**Response shape** — a full `Job` object:
+
+<ResponseField name="id" type="string">Unique job ID.</ResponseField>
+<ResponseField name="source" type="string">Extractor source ID (e.g. `gradcracker`, `linkedin`).</ResponseField>
+<ResponseField name="title" type="string">Job title.</ResponseField>
+<ResponseField name="employer" type="string">Employer name.</ResponseField>
+<ResponseField name="jobUrl" type="string">Listing URL.</ResponseField>
+<ResponseField name="applicationLink" type="string | null">Direct application URL, if different from the listing.</ResponseField>
+<ResponseField name="status" type="string">One of `discovered`, `processing`, `ready`, `applied`, `in_progress`, `skipped`, `expired`.</ResponseField>
+<ResponseField name="suitabilityScore" type="number | null">AI-generated fit score, 0–100.</ResponseField>
+<ResponseField name="suitabilityReason" type="string | null">AI explanation for the score.</ResponseField>
+<ResponseField name="tailoredSummary" type="string | null">Generated resume summary for this job.</ResponseField>
+<ResponseField name="tailoredHeadline" type="string | null">Generated resume headline.</ResponseField>
+<ResponseField name="tailoredSkills" type="string | null">JSON array of `{ name, keywords }` skill objects.</ResponseField>
+<ResponseField name="pdfPath" type="string | null">Path to the generated tailored PDF.</ResponseField>
+<ResponseField name="sponsorMatchScore" type="number | null">Fuzzy visa-sponsor match score, 0–100.</ResponseField>
+<ResponseField name="tracerLinksEnabled" type="boolean">Whether tracer links are enabled for this job's PDF.</ResponseField>
+
+---
+
+### Update job
+
+<ResponseField name="PATCH /api/jobs/:id" type="endpoint">
+  Partially update a job's fields.
+</ResponseField>
+
+**Request body** (all fields optional):
+
+<ParamField body="title" type="string">Job title (max 500 chars).</ParamField>
+<ParamField body="employer" type="string">Employer name (max 500 chars).</ParamField>
+<ParamField body="jobUrl" type="string">Listing URL (max 2000 chars).</ParamField>
+<ParamField body="applicationLink" type="string | null">Direct application URL.</ParamField>
+<ParamField body="location" type="string | null">Location string (max 200 chars).</ParamField>
+<ParamField body="salary" type="string | null">Salary string (max 200 chars).</ParamField>
+<ParamField body="deadline" type="string | null">Application deadline (max 100 chars).</ParamField>
+<ParamField body="status" type="string">Job status. One of `discovered`, `processing`, `ready`, `applied`, `in_progress`, `skipped`, `expired`.</ParamField>
+<ParamField body="outcome" type="string | null">Application outcome. One of `offer_accepted`, `offer_declined`, `rejected`, `withdrawn`, `no_response`, `ghosted`.</ParamField>
+<ParamField body="jobDescription" type="string | null">Full job description (max 40 000 chars).</ParamField>
+<ParamField body="suitabilityScore" type="number">Manual score override, 0–100.</ParamField>
+<ParamField body="tailoredSummary" type="string">Resume summary override.</ParamField>
+<ParamField body="tailoredHeadline" type="string">Resume headline override.</ParamField>
+<ParamField body="tailoredSkills" type="string">JSON-encoded array of `{ name: string, keywords: string[] }` objects.</ParamField>
+<ParamField body="selectedProjectIds" type="string">Comma-separated project IDs to include in the resume.</ParamField>
+<ParamField body="tracerLinksEnabled" type="boolean">Enable tracer links on next PDF generation.</ParamField>
+<ParamField body="sponsorMatchScore" type="number">Manual sponsor match score override, 0–100.</ParamField>
+
+**Response** — the updated `Job` object.
+
+<Warning>
+  If `tracerLinksEnabled` is set to `true` but tracer links are not configured (no `JOBOPS_PUBLIC_BASE_URL`), the request returns `409 CONFLICT`.
+</Warning>
+
+---
+
+### Run job actions (batch)
+
+<ResponseField name="POST /api/jobs/actions" type="endpoint">
+  Run an action across multiple jobs. Returns after all jobs complete.
+</ResponseField>
+
+**Request body:**
+
+<ParamField body="action" type="string" required>
+  One of `skip`, `rescore`, `move_to_ready`.
+</ParamField>
+
+<ParamField body="jobIds" type="string[]" required>
+  Array of job IDs (1–100, deduplicated automatically).
+</ParamField>
+
+<ParamField body="options.force" type="boolean">
+  `move_to_ready` only — force reprocessing even if already processed.
+</ParamField>
+
+**Response shape:**
+
+<ResponseField name="action" type="string">The action that was run.</ResponseField>
+<ResponseField name="requested" type="number">Number of unique jobs requested.</ResponseField>
+<ResponseField name="succeeded" type="number">Jobs that completed successfully.</ResponseField>
+<ResponseField name="failed" type="number">Jobs that failed.</ResponseField>
+<ResponseField name="results" type="JobActionResult[]">Per-job result objects with `jobId`, `ok`, and either `job` or `error`.</ResponseField>
+
+---
+
+### Stream job actions
+
+<ResponseField name="POST /api/jobs/actions/stream" type="endpoint">
+  Same as `POST /api/jobs/actions` but streams per-job progress as Server-Sent Events.
+</ResponseField>
+
+Same request body as `POST /api/jobs/actions`. The response is an SSE stream with event types:
+
+| Event type | When |
+|------------|------|
+| `started` | Immediately after the action begins |
+| `progress` | After each job completes (success or failure) |
+| `completed` | When all jobs are done |
+| `error` | If a fatal stream error occurs |
+
+---
+
+### Single-job action shortcuts
+
+| Method | Path | Action |
+|--------|------|--------|
+| `POST` | `/api/jobs/:id/process` | Move a single job to ready. Accepts `?force=1`. |
+| `POST` | `/api/jobs/:id/skip` | Skip a job (only from `discovered` or `ready`). |
+| `POST` | `/api/jobs/:id/rescore` | Re-score suitability against the current profile. |
+| `POST` | `/api/jobs/:id/summarize` | Generate AI summary and suggest projects. Accepts `?force=1`. |
+| `POST` | `/api/jobs/:id/generate-pdf` | Re-generate the tailored PDF using current overrides. |
+| `POST` | `/api/jobs/:id/apply` | Mark the job as applied; transitions to `applied` stage. |
+| `POST` | `/api/jobs/:id/check-sponsor` | Check if the employer is a visa sponsor and save the match score. |
+
+---
+
+### Update application outcome
+
+<ResponseField name="PATCH /api/jobs/:id/outcome" type="endpoint">
+  Set the final outcome of an application.
+</ResponseField>
+
+<ParamField body="outcome" type="string | null" required>
+  One of `offer_accepted`, `offer_declined`, `rejected`, `withdrawn`, `no_response`, `ghosted`, or `null` to clear.
+</ParamField>
+
+<ParamField body="closedAt" type="number">
+  Unix timestamp (seconds) when the application closed. Defaults to now.
+</ParamField>
+
+---
+
+### Stage tracking
+
+<ResponseField name="GET /api/jobs/:id/events" type="endpoint">
+  Get the full stage event timeline for an application.
+</ResponseField>
+
+<ResponseField name="POST /api/jobs/:id/stages" type="endpoint">
+  Transition to a new application stage.
+</ResponseField>
+
+**Request body:**
+
+<ParamField body="toStage" type="string" required>
+  Target stage. One of: `applied`, `recruiter_screen`, `assessment`, `hiring_manager_screen`, `technical_interview`, `onsite`, `offer`, `closed`, `no_change`.
+</ParamField>
+
+<ParamField body="occurredAt" type="number">Unix timestamp (seconds) of the stage event.</ParamField>
+<ParamField body="outcome" type="string | null">Application outcome to set at the same time.</ParamField>
+<ParamField body="metadata" type="object">Event metadata: `note`, `actor`, `eventLabel`, `eventType`, `externalUrl`, etc.</ParamField>
+
+<ResponseField name="PATCH /api/jobs/:id/events/:eventId" type="endpoint">
+  Update an existing stage event.
+</ResponseField>
+
+<ResponseField name="DELETE /api/jobs/:id/events/:eventId" type="endpoint">
+  Delete a stage event.
+</ResponseField>
+
+---
+
+### Get application tasks
+
+<ResponseField name="GET /api/jobs/:id/tasks" type="endpoint">
+  Returns tasks associated with a job application.
+</ResponseField>
+
+<ParamField query="includeCompleted" type="string">
+  Set to `1` or `true` to include completed tasks.
+</ParamField>
+
+---
+
+### Delete jobs by status
+
+<ResponseField name="DELETE /api/jobs/status/:status" type="endpoint">
+  Delete all jobs with a given status. `status` must be one of the valid `JobStatus` values.
+</ResponseField>
+
+**Response:** `{ message: string, count: number }`
+
+---
+
+### Delete jobs below score
+
+<ResponseField name="DELETE /api/jobs/score/:threshold" type="endpoint">
+  Delete all jobs with a suitability score below `threshold` (0–100), excluding post-apply statuses.
+</ResponseField>
+
+**Response:** `{ message: string, count: number, threshold: number }`
+
+---
+
+## Pipeline
+
+### Get pipeline status
+
+<ResponseField name="GET /api/pipeline/status" type="endpoint">
+  Returns whether the pipeline is currently running and details of the last run.
+</ResponseField>
+
+**Response shape:**
+
+<ResponseField name="isRunning" type="boolean">Whether a pipeline run is currently active.</ResponseField>
+<ResponseField name="lastRun" type="object | null">Metadata about the most recent run.</ResponseField>
+<ResponseField name="nextScheduledRun" type="null">Always `null` (scheduled runs are not currently implemented).</ResponseField>
+
+---
+
+### Get recent pipeline runs
+
+<ResponseField name="GET /api/pipeline/runs" type="endpoint">
+  Returns the 20 most recent pipeline runs.
+</ResponseField>
+
+---
+
+### Trigger pipeline run
+
+<ResponseField name="POST /api/pipeline/run" type="endpoint">
+  Start a pipeline run in the background. Returns immediately.
+</ResponseField>
+
+**Request body** (all fields optional):
+
+<ParamField body="topN" type="number">
+  Maximum number of jobs to process in the select step (1–50).
+</ParamField>
+
+<ParamField body="minSuitabilityScore" type="number">
+  Minimum score threshold for job selection (0–100).
+</ParamField>
+
+<ParamField body="sources" type="string[]">
+  Subset of extractor source IDs to run. If omitted, all enabled sources run. Sources must be available at runtime.
+</ParamField>
+
+**Response:** `{ message: "Pipeline started" }`
+
+---
+
+### Stream pipeline progress
+
+<ResponseField name="GET /api/pipeline/progress" type="endpoint">
+  Server-Sent Events stream. Subscribe to receive real-time pipeline step updates. Sends a heartbeat comment every 30 seconds to keep the connection alive.
+</ResponseField>
+
+---
+
+### Cancel pipeline
+
+<ResponseField name="POST /api/pipeline/cancel" type="endpoint">
+  Request cancellation of the currently running pipeline.
+</ResponseField>
+
+**Response shape:**
+
+<ResponseField name="message" type="string">Confirmation message.</ResponseField>
+<ResponseField name="pipelineRunId" type="string">ID of the run being cancelled.</ResponseField>
+<ResponseField name="alreadyRequested" type="boolean">Whether cancellation was already requested.</ResponseField>
+
+Returns `409 CONFLICT` if no pipeline is currently running.
+
+---
+
+## Ghostwriter (AI chat)
+
+All Ghostwriter endpoints are scoped to a job via `/api/jobs/:id/chat`.
+
+### Default thread (legacy)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/jobs/:id/chat/messages` | List messages in the default thread. |
+| `POST` | `/api/jobs/:id/chat/messages` | Send a message. Set `stream: true` for SSE streaming. |
+| `POST` | `/api/jobs/:id/chat/messages/:messageId/edit` | Edit a user message and re-generate. |
+| `POST` | `/api/jobs/:id/chat/messages/:assistantMessageId/regenerate` | Regenerate an assistant message. |
+| `POST` | `/api/jobs/:id/chat/messages/:messageId/switch-branch` | Switch to a conversation branch. |
+| `POST` | `/api/jobs/:id/chat/runs/:runId/cancel` | Cancel an in-flight LLM run. |
+| `POST` | `/api/jobs/:id/chat/reset` | Reset the entire conversation. |
+
+### Threads
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/jobs/:id/chat/threads` | List all threads for a job. |
+| `POST` | `/api/jobs/:id/chat/threads` | Create a new thread. Returns `201`. |
+| `GET` | `/api/jobs/:id/chat/threads/:threadId/messages` | List messages in a thread. |
+| `POST` | `/api/jobs/:id/chat/threads/:threadId/messages` | Send a message to a thread. Set `stream: true` for SSE streaming. |
+| `POST` | `/api/jobs/:id/chat/threads/:threadId/runs/:runId/cancel` | Cancel an in-flight run in a thread. |
+| `POST` | `/api/jobs/:id/chat/threads/:threadId/messages/:assistantMessageId/regenerate` | Regenerate an assistant message in a thread. |
+
+**Send message request body:**
+
+<ParamField body="content" type="string" required>
+  Message content (1–20 000 chars).
+</ParamField>
+
+<ParamField body="stream" type="boolean">
+  If `true`, the response is an SSE stream with events: `ready`, `delta`, `completed`, `cancelled`, `error`.
+</ParamField>
+
+**List messages query parameters:**
+
+<ParamField query="limit" type="number">Max messages to return (1–500).</ParamField>
+<ParamField query="offset" type="number">Pagination offset (0–10 000).</ParamField>
+
+---
+
+## Settings
+
+### Get settings
+
+<ResponseField name="GET /api/settings" type="endpoint">
+  Returns all effective settings — stored overrides merged with defaults.
+</ResponseField>
+
+---
+
+### Update settings
+
+<ResponseField name="PATCH /api/settings" type="endpoint">
+  Update one or more setting overrides. Only fields included in the request body are changed.
+</ResponseField>
+
+Key setting fields include LLM provider/API key/model, Reactive Resume connection details (mode, URL, credentials), backup schedule, webhook URL, and scoring thresholds. See `shared/settings-schema` for the full schema.
+
+<Warning>
+  When you update Reactive Resume credentials (`rxresumeMode`, `rxresumeUrl`, `rxresumeApiKey`, `rxresumeEmail`, `rxresumePassword`), the endpoint validates connectivity to Reactive Resume before saving. A `401` or `400` response means credential validation failed.
+</Warning>
+
+---
+
+### List available LLM models
+
+<ResponseField name="POST /api/settings/llm-models" type="endpoint">
+  Fetch the list of models available from the configured LLM provider.
+</ResponseField>
+
+**Request body** (all optional — falls back to stored settings):
+
+<ParamField body="provider" type="string">LLM provider identifier.</ParamField>
+<ParamField body="apiKey" type="string">API key to test with.</ParamField>
+<ParamField body="baseUrl" type="string">Base URL (required for `lmstudio`, `ollama`, `openai_compatible`).</ParamField>
+
+**Response:** `{ models: string[] }`
+
+---
+
+### List Reactive Resume resumes
+
+<ResponseField name="GET /api/settings/rx-resumes" type="endpoint">
+  List resumes from the connected Reactive Resume account.
+</ResponseField>
+
+<ParamField query="mode" type="string">Force v4 or v5 mode. Omit to use stored setting.</ParamField>
+
+**Response:** `{ resumes: { id: string, name: string }[] }`
+
+---
+
+### Get resume project catalog
+
+<ResponseField name="GET /api/settings/rx-resumes/:id/projects" type="endpoint">
+  Fetch the project catalog from a specific resume in Reactive Resume.
+</ResponseField>
+
+<ParamField query="mode" type="string">Force v4 or v5 mode.</ParamField>
+
+**Response:** `{ projects: ProjectCatalogItem[] }`
+
+---
+
+## Profile
+
+### Get profile
+
+<ResponseField name="GET /api/profile" type="endpoint">
+  Returns the full base resume profile fetched from Reactive Resume.
+</ResponseField>
+
+---
+
+### Get profile status
+
+<ResponseField name="GET /api/profile/status" type="endpoint">
+  Check whether the base resume is configured and accessible.
+</ResponseField>
+
+**Response:** `{ exists: boolean, error: string | null }`
+
+---
+
+### Get project catalog
+
+<ResponseField name="GET /api/profile/projects" type="endpoint">
+  Returns all projects extracted from the base resume.
+</ResponseField>
+
+---
+
+### Refresh profile
+
+<ResponseField name="POST /api/profile/refresh" type="endpoint">
+  Clear the profile cache and re-fetch from Reactive Resume. Returns the refreshed profile.
+</ResponseField>
+
+---
+
+## Manual jobs
+
+### Fetch job content from URL
+
+<ResponseField name="POST /api/manual-jobs/fetch" type="endpoint">
+  Fetch a job posting URL and extract the text content. Useful for populating the manual import form.
+</ResponseField>
+
+<ParamField body="url" type="string" required>
+  URL to fetch (max 2000 chars). Times out after 15 seconds.
+</ParamField>
+
+**Response:** `{ content: string, url: string }`
+
+---
+
+### Infer job details from description
+
+<ResponseField name="POST /api/manual-jobs/infer" type="endpoint">
+  Use an LLM to infer structured job fields from a pasted job description.
+</ResponseField>
+
+<ParamField body="jobDescription" type="string" required>
+  Raw job description text (1–60 000 chars).
+</ParamField>
+
+**Response:** `{ job: ManualJobDraft, warning: string | null }`
+
+`ManualJobDraft` may include: `title`, `employer`, `jobUrl`, `applicationLink`, `location`, `salary`, `deadline`, `jobDescription`, `jobType`, `jobLevel`, `jobFunction`, `disciplines`, `degreeRequired`, `starting`.
+
+---
+
+### Import manual job
+
+<ResponseField name="POST /api/manual-jobs/import" type="endpoint">
+  Import a manually curated job, immediately process it through the pipeline (summary, PDF generation), and score it asynchronously.
+</ResponseField>
+
+**Request body:**
+
+<ParamField body="job.title" type="string" required>Job title (max 500 chars).</ParamField>
+<ParamField body="job.employer" type="string" required>Employer name (max 500 chars).</ParamField>
+<ParamField body="job.jobDescription" type="string" required>Full job description (max 40 000 chars).</ParamField>
+<ParamField body="job.jobUrl" type="string">Listing URL (max 2000 chars). Defaults to a `manual://uuid` if omitted.</ParamField>
+<ParamField body="job.applicationLink" type="string">Direct application URL.</ParamField>
+<ParamField body="job.location" type="string">Location string (max 200 chars).</ParamField>
+<ParamField body="job.salary" type="string">Salary string (max 200 chars).</ParamField>
+<ParamField body="job.deadline" type="string">Deadline (max 100 chars).</ParamField>
+<ParamField body="job.jobType" type="string">Job type (max 200 chars).</ParamField>
+<ParamField body="job.jobLevel" type="string">Seniority level (max 200 chars).</ParamField>
+<ParamField body="job.jobFunction" type="string">Job function (max 200 chars).</ParamField>
+
+**Response** — the fully processed `Job` object. Scoring runs asynchronously after the response is returned.
+
+---
+
+## Post-application providers
+
+### Gmail OAuth
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/post-application/providers/gmail/oauth/start` | Begin the Gmail OAuth flow. Returns an `authorizationUrl` to redirect the user to. |
+| `POST` | `/api/post-application/providers/gmail/oauth/exchange` | Exchange the authorization code for tokens and connect the account. |
+
+**OAuth start query parameters:**
+
+<ParamField query="accountKey" type="string">Account identifier (default: `"default"`).</ParamField>
+
+**OAuth exchange request body:**
+
+<ParamField body="state" type="string" required>State token returned by the start endpoint.</ParamField>
+<ParamField body="code" type="string" required>Authorization code from Google.</ParamField>
+<ParamField body="accountKey" type="string">Account identifier (must match the one used at start).</ParamField>
+
+### Provider actions
+
+<ResponseField name="POST /api/post-application/providers/:provider/actions/:action" type="endpoint">
+  Execute a provider action. `provider` must be a registered post-application provider. `action` must be one of the supported provider actions (`connect`, `disconnect`, `sync`, etc.).
+</ResponseField>
+
+<ParamField body="accountKey" type="string">Account to operate on (default: `"default"`).</ParamField>
+<ParamField body="payload" type="object">Connect payload (for `connect` action).</ParamField>
+<ParamField body="maxMessages" type="number">Max messages to sync (for `sync` action, 1–500).</ParamField>
+<ParamField body="searchDays" type="number">Days to look back when syncing (for `sync` action, 1–365).</ParamField>
+
+### Post-application review
+
+<ResponseField name="POST /api/post-application/review" type="endpoint">
+  Trigger a post-application email review (parsing emails to update application statuses).
+</ResponseField>
+
+---
+
+## Visa sponsors
+
+### Search sponsors
+
+<ResponseField name="POST /api/visa-sponsors/search" type="endpoint">
+  Fuzzy-search the visa sponsor database.
+</ResponseField>
+
+<ParamField body="query" type="string" required>Organisation name to search for.</ParamField>
+<ParamField body="limit" type="number">Maximum results to return (1–200).</ParamField>
+<ParamField body="minScore" type="number">Minimum fuzzy match score to include (0–100).</ParamField>
+<ParamField body="country" type="string">Restrict results to a specific country's provider.</ParamField>
+
+**Response:** `{ results: SponsorSearchResult[], query: string, total: number }`
+
+---
+
+### Get sponsor status
+
+<ResponseField name="GET /api/visa-sponsors/status" type="endpoint">
+  Returns the load status of all registered visa sponsor providers.
+</ResponseField>
+
+---
+
+### Get organisation details
+
+<ResponseField name="GET /api/visa-sponsors/organization/:name" type="endpoint">
+  Get all sponsor database entries for a specific organisation name.
+</ResponseField>
+
+<ParamField query="providerId" type="string">Filter to a specific provider.</ParamField>
+
+---
+
+### Update sponsor data
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/visa-sponsors/update` | Trigger a manual data update for all providers. |
+| `POST` | `/api/visa-sponsors/update/:providerId` | Trigger a manual data update for a specific provider. |
+
+---
+
+## Backups
+
+### List backups
+
+<ResponseField name="GET /api/backups" type="endpoint">
+  List all available database backups with metadata.
+</ResponseField>
+
+**Response:** `{ backups: BackupEntry[], nextScheduled: string | null }`
+
+---
+
+### Create backup
+
+<ResponseField name="POST /api/backups" type="endpoint">
+  Create a manual database backup immediately.
+</ResponseField>
+
+**Response** — the created `BackupEntry` object.
+
+---
+
+### Delete backup
+
+<ResponseField name="DELETE /api/backups/:filename" type="endpoint">
+  Delete a specific backup by filename.
+</ResponseField>
+
+**Response:** `{ message: string }`
+
+---
+
+## Tracer links
+
+### Check readiness
+
+<ResponseField name="GET /api/tracer-links/readiness" type="endpoint">
+  Check whether tracer links can be enabled (requires `JOBOPS_PUBLIC_BASE_URL` to be configured and reachable).
+</ResponseField>
+
+<ParamField query="force" type="string">
+  Set to `1` or `true` to bypass cache and force a fresh check.
+</ParamField>
+
+**Response shape:**
+
+<ResponseField name="status" type="string">One of `ready`, `unconfigured`, `unavailable`.</ResponseField>
+<ResponseField name="canEnable" type="boolean">Whether tracer links can be turned on.</ResponseField>
+<ResponseField name="publicBaseUrl" type="string | null">The resolved public base URL.</ResponseField>
+<ResponseField name="checkedAt" type="number">Unix timestamp of the check.</ResponseField>
+<ResponseField name="reason" type="string | null">Human-readable explanation if not ready.</ResponseField>
+
+---
+
+### Get analytics
+
+<ResponseField name="GET /api/tracer-links/analytics" type="endpoint">
+  Aggregated click analytics across all tracer-link-enabled jobs.
+</ResponseField>
+
+<ParamField query="jobId" type="string">Filter to a specific job.</ParamField>
+<ParamField query="from" type="number">Unix timestamp (seconds) — start of the time range.</ParamField>
+<ParamField query="to" type="number">Unix timestamp (seconds) — end of the time range.</ParamField>
+<ParamField query="includeBots" type="string">Set to `1` or `true` to include bot clicks.</ParamField>
+<ParamField query="limit" type="number">Max top-links to return (1–500, default 20).</ParamField>
+
+**Response** — `TracerAnalyticsResponse`:
+
+<ResponseField name="filters" type="object">Active filter values echoed back.</ResponseField>
+<ResponseField name="totals" type="object">`clicks`, `uniqueOpens`, `botClicks`, `humanClicks`.</ResponseField>
+<ResponseField name="timeSeries" type="TracerAnalyticsTimeseriesPoint[]">Daily breakdown.</ResponseField>
+<ResponseField name="topJobs" type="TracerAnalyticsTopJob[]">Jobs sorted by click count.</ResponseField>
+<ResponseField name="topLinks" type="TracerAnalyticsTopLink[]">Individual links sorted by click count.</ResponseField>
+
+---
+
+### Get job tracer link analytics
+
+<ResponseField name="GET /api/tracer-links/jobs/:jobId" type="endpoint">
+  Per-job tracer link analytics, including all individual links and their click counts.
+</ResponseField>
+
+Same query parameters as `GET /api/tracer-links/analytics` (except `jobId`).
+
+**Response** — `JobTracerLinksResponse`:
+
+<ResponseField name="job" type="object">Job ID, title, employer, and `tracerLinksEnabled` flag.</ResponseField>
+<ResponseField name="totals" type="object">Aggregate counts across all links for this job.</ResponseField>
+<ResponseField name="links" type="JobTracerLinkAnalyticsItem[]">Per-link analytics including destination URL, source path, and click counts.</ResponseField>
+
+---
+
+## Extractor health
+
+### Check extractor health
+
+<ResponseField name="GET /api/:source/health" type="endpoint">
+  Run a live health check for a specific extractor source (e.g. `GET /api/adzuna/health`). Returns `503` if the extractor is unhealthy.
+</ResponseField>
+
+**Response** — `ExtractorHealthResponse`:
+
+<ResponseField name="source" type="string">Extractor source ID.</ResponseField>
+<ResponseField name="status" type="string">`healthy` or `unhealthy`.</ResponseField>
+<ResponseField name="durationMs" type="number">Health check duration in milliseconds.</ResponseField>
+<ResponseField name="jobsValidated" type="number">Number of jobs validated during the check.</ResponseField>
+<ResponseField name="jobsReturned" type="number">Number of jobs returned by the extractor.</ResponseField>
+<ResponseField name="cached" type="boolean">Whether the result was served from cache.</ResponseField>
+<ResponseField name="cacheAgeMs" type="number">Age of the cached result in milliseconds.</ResponseField>
+<ResponseField name="message" type="string">Human-readable status message.</ResponseField>
+
+---
+
+## Onboarding validation
+
+These endpoints are used during initial setup to verify configuration before saving.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/onboarding/validate/openrouter` | Validate an OpenRouter API key. |
+| `POST` | `/api/onboarding/validate/llm` | Validate LLM credentials (any provider). |
+| `POST` | `/api/onboarding/validate/rxresume` | Validate Reactive Resume credentials. |
+| `GET` | `/api/onboarding/validate/resume` | Verify the configured base resume is accessible. |
+
+**Validate LLM request body:**
+
+<ParamField body="apiKey" type="string">API key to validate.</ParamField>
+<ParamField body="provider" type="string">Provider identifier.</ParamField>
+<ParamField body="baseUrl" type="string">Base URL (required for local providers).</ParamField>
+
+**Validate Reactive Resume request body:**
+
+<ParamField body="mode" type="string">Force `v4` or `v5` mode.</ParamField>
+<ParamField body="email" type="string">v4 email.</ParamField>
+<ParamField body="password" type="string">v4 password.</ParamField>
+<ParamField body="apiKey" type="string">v5 API key.</ParamField>
+<ParamField body="baseUrl" type="string">Reactive Resume instance URL.</ParamField>
+
+**Response:** `{ valid: boolean, message: string | null }`
+
+---
+
+## Webhook
+
+<ResponseField name="POST /api/webhook" type="endpoint">
+  Receive inbound webhooks (e.g. from email providers or external automation). The exact payload schema depends on the configured webhook source.
+</ResponseField>
+
+<Note>
+  Job Ops also sends outbound webhooks. When a job is marked as applied, a `job.completed` event is posted to the URL configured in `JOB_COMPLETE_WEBHOOK_URL` (or the `jobCompleteWebhookUrl` setting). The payload is a sanitized subset of the job fields: `id`, `source`, `title`, `employer`, `status`, `suitabilityScore`, `sponsorMatchScore`. Set `WEBHOOK_SECRET` to add a `Bearer` token to the outbound `Authorization` header.
+</Note>

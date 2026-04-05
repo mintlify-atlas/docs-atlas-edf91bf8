@@ -1,0 +1,112 @@
+---
+title: 'Extractors overview'
+description: 'Pluggable scrapers that pull job listings from external sources into the Job Ops pipeline.'
+---
+
+Extractors are the entry point for the Job Ops pipeline. Each extractor targets one or more job boards, fetches listings that match your search terms and filters, and hands the results to the orchestrator for scoring, tailoring, and tracking.
+
+## What an extractor does
+
+When you run the pipeline, the orchestrator loads every registered extractor, calls its `run` function, and collects the `CreateJobInput` records it returns. Those records are then written to the database and scored by the AI.
+
+Each extractor receives a **runtime context** that carries:
+
+- `source` — the extractor's own source ID (e.g. `"adzuna"`)
+- `selectedSources` — the full list of sources the user enabled for this run
+- `searchTerms` — the keywords to search for
+- `selectedCountry` — the target country
+- `settings` — key/value pairs from the pipeline run configuration (results cap, location, workplace type, etc.)
+- `getExistingJobUrls` — an async function the extractor can call to skip URLs it has already scraped
+- `shouldCancel` — a function the extractor should poll to support early cancellation
+- `onProgress` — a callback the extractor calls to stream progress events back to the UI
+
+## Two extractor categories
+
+Job Ops ships two kinds of extractors.
+
+### TypeScript extractors
+
+Most extractors are written in TypeScript and run directly in the same Node.js process as the orchestrator. They use HTTP clients, Playwright/Camoufox headless browsers, or public JSON APIs to collect job data.
+
+TypeScript extractors include: **Adzuna**, **Gradcracker**, **Hiring Cafe**, **startup.jobs**, **UK Visa Jobs**, and **Working Nomads**.
+
+### Python extractor (JobSpy)
+
+The **JobSpy** extractor is different. It spawns a Python subprocess (`scrape_jobs.py`) that runs [python-jobspy](https://github.com/Bunsly/JobSpy) to scrape **LinkedIn**, **Indeed**, and **Glassdoor**. The Node.js wrapper reads structured JSON output from that subprocess and maps it to `CreateJobInput` records.
+
+<Note>
+  The JobSpy extractor requires a Python environment. During development, create a virtual environment at `extractors/jobspy/.venv` and install dependencies from `extractors/jobspy/requirements.txt`. The runner auto-detects the venv — no `PYTHON_PATH` configuration is needed. In Docker, Python is pre-configured.
+</Note>
+
+## How extractors are registered
+
+The orchestrator discovers extractor manifests automatically at startup by scanning the `extractors/` directory for files named `manifest.ts` or `src/manifest.ts`. Each manifest must export an `ExtractorManifest` object (as the named export `manifest` or the default export).
+
+The registry validates each manifest against the shared source catalog (`EXTRACTOR_SOURCE_IDS` in `shared/src/extractors/index.ts`). If a manifest declares a source ID that is not in the catalog, the orchestrator logs a warning and skips it. In production mode (or when `EXTRACTOR_REGISTRY_STRICT=true`), mismatches cause startup to fail.
+
+<Tip>
+  If you add a new extractor, you must also add its source ID to `EXTRACTOR_SOURCE_IDS` and `EXTRACTOR_SOURCE_METADATA` in `shared/src/extractors/index.ts`.
+</Tip>
+
+## Extractor health checks
+
+Every registered extractor exposes a health-check endpoint that runs a minimal probe to confirm the extractor can reach its source and return valid data.
+
+```
+GET /api/:source/health
+```
+
+Replace `:source` with any source ID (e.g. `adzuna`, `linkedin`, `gradcracker`).
+
+**Successful response**
+
+```json
+{
+  "ok": true,
+  "data": {
+    "source": "adzuna",
+    "status": "healthy",
+    "checkedAt": "2025-01-15T10:30:00.000Z",
+    "durationMs": 1240,
+    "jobsReturned": 1,
+    "jobsValidated": 1,
+    "searchTerm": "software",
+    "cached": false,
+    "cacheAgeMs": 0,
+    "message": "Extractor returned 1 valid job."
+  }
+}
+```
+
+**Error responses**
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| `404` | `NOT_FOUND` | Source ID is not in the catalog, or the extractor's manifest was not loaded at startup |
+| `503` | `SERVICE_UNAVAILABLE` | The extractor ran but returned no valid jobs, encountered an error, or has missing required environment variables |
+
+Health check results are cached for **one hour** in memory. Pass the same request again to get the cached result — the response includes `cached: true` and `cacheAgeMs`.
+
+<Info>
+  The health check runs the extractor with `jobspyResultsWanted: "1"` or an equivalent per-source cap to keep probe requests fast. It validates that at least one returned job has a non-empty `source`, `title`, `employer`, and `jobUrl`. A missing required environment variable is caught before the extractor even runs and is immediately reported as unhealthy.
+</Info>
+
+## Configuration
+
+Extractors are configured through two channels:
+
+1. **Environment variables** — credentials and global defaults set in `.env` (e.g. `ADZUNA_APP_ID`, `UKVISAJOBS_EMAIL`).
+2. **Pipeline run settings** — per-run overrides passed by the orchestrator through `context.settings` (e.g. `adzunaMaxJobsPerTerm`, `jobspyResultsWanted`, `searchCities`).
+
+Pipeline run settings take precedence over environment variable defaults where both apply. See [Supported sources](/extractors/supported-sources) for the full list of variables and settings for each extractor.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Supported sources" icon="list" href="/extractors/supported-sources">
+    Full reference for every built-in extractor: configuration, env vars, and specialty.
+  </Card>
+  <Card title="Add an extractor" icon="plus" href="/extractors/add-extractor">
+    Step-by-step guide to writing and registering a new TypeScript extractor.
+  </Card>
+</CardGroup>

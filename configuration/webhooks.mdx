@@ -1,0 +1,183 @@
+---
+title: "Webhooks"
+description: "Send real-time notifications to external systems when the pipeline runs or when a job is processed."
+---
+
+Job Ops supports two outbound webhooks that fire automatically during pipeline execution. Configure the URLs in the **Settings** panel or via environment variables.
+
+Both webhooks send a `POST` request with a JSON body. If `WEBHOOK_SECRET` is set, each request includes an `Authorization: Bearer <secret>` header so your receiving server can verify the request origin.
+
+---
+
+## Pipeline webhook
+
+**Fires when:** a pipeline run finishes (successfully or with an error).
+
+Configure the URL:
+- **Settings panel:** `pipelineWebhookUrl`
+- **Environment variable:** `PIPELINE_WEBHOOK_URL`
+
+### Payload
+
+```json
+{
+  "event": "pipeline.completed",
+  "sentAt": "2025-10-15T02:00:00.000Z",
+  "pipelineRunId": "run_abc123",
+  "jobsDiscovered": 184,
+  "jobsScored": 162,
+  "jobsProcessed": 48
+}
+```
+
+When the pipeline fails, the `event` field is `pipeline.failed` and an `error` field is included:
+
+```json
+{
+  "event": "pipeline.failed",
+  "sentAt": "2025-10-15T02:01:34.000Z",
+  "pipelineRunId": "run_abc123",
+  "jobsDiscovered": 12,
+  "jobsScored": 0,
+  "jobsProcessed": 0,
+  "error": "LLM request timed out"
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|---|---|---|
+| `event` | string | `pipeline.completed` or `pipeline.failed` |
+| `sentAt` | string | ISO 8601 timestamp of when the request was sent |
+| `pipelineRunId` | string | Unique identifier for this pipeline run |
+| `jobsDiscovered` | number | Total job listings fetched from all sources |
+| `jobsScored` | number | Jobs that completed the scoring step |
+| `jobsProcessed` | number | Jobs that completed full tailoring and PDF export |
+| `error` | string | Error message (only present when `event` is `pipeline.failed`) |
+
+---
+
+## Job complete webhook
+
+**Fires when:** an individual job finishes processing (after scoring, tailoring, and PDF export).
+
+Configure the URL:
+- **Settings panel:** `jobCompleteWebhookUrl`
+- **Environment variable:** `JOB_COMPLETE_WEBHOOK_URL`
+
+### Payload
+
+```json
+{
+  "event": "job.completed",
+  "sentAt": "2025-10-15T02:03:22.000Z",
+  "job": {
+    "id": "job_xyz789",
+    "source": "indeed",
+    "title": "Senior TypeScript Engineer",
+    "employer": "Acme Corp",
+    "status": "tailored",
+    "suitabilityScore": 82,
+    "sponsorMatchScore": 1
+  }
+}
+```
+
+### Fields
+
+| Field | Type | Description |
+|---|---|---|
+| `event` | string | Always `job.completed` |
+| `sentAt` | string | ISO 8601 timestamp of when the request was sent |
+| `job.id` | string | Unique job identifier |
+| `job.source` | string | Job board source (e.g. `indeed`, `linkedin`, `adzuna`) |
+| `job.title` | string | Job title |
+| `job.employer` | string | Company name |
+| `job.status` | string | Final status of the job (e.g. `tailored`, `skipped`, `failed`) |
+| `job.suitabilityScore` | number \| null | LLM-assigned fit score (0–100) |
+| `job.sponsorMatchScore` | number \| null | Visa sponsorship match score, if applicable |
+
+---
+
+## Securing webhooks
+
+Set `WEBHOOK_SECRET` in your `.env` file to add a shared secret to all outbound webhook requests:
+
+```bash .env
+WEBHOOK_SECRET=your-secret-value
+```
+
+Every outbound webhook request will include:
+
+```http
+Authorization: Bearer your-secret-value
+```
+
+Verify this header in your receiving server before processing the payload. The `webhookSecretHint` field in the Settings API response exposes only the first few characters of the secret so you can confirm it is set without revealing the full value.
+
+<Warning>
+  Outbound webhooks do not retry on failure. If your receiving server is unavailable or returns an error status, the webhook is silently dropped. Build your receiver to be idempotent and monitor for missed events independently.
+</Warning>
+
+---
+
+## Inbound trigger webhook
+
+In addition to the outbound webhooks above, Job Ops exposes an inbound endpoint that lets external systems trigger a pipeline run:
+
+```
+POST /api/webhook/trigger
+```
+
+If `WEBHOOK_SECRET` is set, the request must include `Authorization: Bearer <secret>`.
+
+```bash
+curl -X POST https://jobops.example.com/api/webhook/trigger \
+  -H "Authorization: Bearer your-secret-value"
+```
+
+**Response:**
+
+```json
+{
+  "ok": true,
+  "data": {
+    "message": "Pipeline triggered",
+    "triggeredAt": "2025-10-15T06:00:00.000Z"
+  }
+}
+```
+
+The pipeline starts in the background. The response returns immediately — it does not wait for the pipeline to finish.
+
+<Tip>
+  Use the inbound trigger webhook with a scheduler (n8n, cron, GitHub Actions) to run the pipeline automatically on a schedule. Pair it with `pipelineWebhookUrl` to receive a notification when the run completes.
+</Tip>
+
+---
+
+## Use cases
+
+<AccordionGroup>
+  <Accordion title="Notify a Slack channel when a run completes">
+    Set `pipelineWebhookUrl` to a Slack incoming webhook URL. The pipeline sends the run summary automatically after each run.
+
+    Use `jobsProcessed` from the payload to build a summary message:
+
+    ```
+    Pipeline complete: 48 jobs processed out of 184 discovered.
+    ```
+  </Accordion>
+
+  <Accordion title="Trigger downstream automation per job">
+    Set `jobCompleteWebhookUrl` to an n8n or Make webhook. For each processed job, your workflow receives the job details and can:
+    - Add a row to a Google Sheet
+    - Send a message to a personal Slack channel
+    - Create a task in a project management tool
+  </Accordion>
+
+  <Accordion title="Schedule pipeline runs externally">
+    Use a cron job, GitHub Actions schedule, or n8n cron trigger to POST to `/api/webhook/trigger` on your desired cadence. This is useful when you want the pipeline to run daily at a specific time without relying on the built-in UI trigger.
+  </Accordion>
+</AccordionGroup>

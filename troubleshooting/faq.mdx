@@ -1,0 +1,135 @@
+---
+title: FAQ
+description: Answers to the most common questions about Job Ops.
+---
+
+<AccordionGroup>
+
+  <Accordion title="Is Job Ops free?">
+    Yes. Job Ops is licensed under **AGPLv3 + Commons Clause**. You can self-host, use, and modify it at no cost. The self-hosted version will always be free and open source.
+
+    The Commons Clause restriction prevents anyone from selling Job Ops itself or offering paid hosted/support services whose primary value comes from Job Ops. See the [LICENSE](https://github.com/DaKheera47/job-ops/blob/main/LICENSE) file for the full terms.
+  </Accordion>
+
+  <Accordion title="Does Job Ops apply to jobs for me?">
+    No. Job Ops finds jobs, scores them against your profile, and generates tailored resume PDFs — but you submit every application yourself.
+
+    The pipeline is designed to cut the time you spend on research and document preparation, not to auto-apply on your behalf. You stay in control of which roles you pursue and what you send.
+  </Accordion>
+
+  <Accordion title="What LLMs does Job Ops support?">
+    Job Ops works with any provider that exposes an OpenAI-compatible API. Supported options include:
+
+    | Provider | Notes |
+    |----------|-------|
+    | **OpenRouter** | Recommended default; access to hundreds of models |
+    | **OpenAI** | Set `MODEL=gpt-4o-mini` (or any OpenAI model ID) |
+    | **Google Gemini** | Via OpenRouter or the native Gemini endpoint |
+    | **Ollama** | Local inference; set `LLM_BASE_URL=http://host.docker.internal:11434/v1` |
+    | **LM Studio** | Local inference; point `LLM_BASE_URL` at the LM Studio server |
+    | **Any OpenAI-compatible endpoint** | Set `LLM_BASE_URL` to the `/v1` root of your provider |
+
+    Configure the model and provider in `.env` or via **Settings → AI** in the dashboard:
+
+    ```bash
+    MODEL=google/gemini-2.5-flash-preview
+    LLM_API_KEY=sk-or-v1-...
+    ```
+  </Accordion>
+
+  <Accordion title="Does Job Ops store my data in the cloud?">
+    No. All data — jobs, scores, resumes, application history, and settings — is stored in a local SQLite database inside the `./data` volume on your host machine. Nothing is sent to any Job Ops server.
+
+    The only external calls Job Ops makes are:
+    - To job board APIs / websites (via extractors)
+    - To your configured LLM provider (for scoring and tailoring)
+    - To your RxResume instance (for PDF generation)
+    - Anonymous usage analytics via Umami (opt-out instructions below)
+  </Accordion>
+
+  <Accordion title="How do I add a new job board?">
+    Write a TypeScript extractor. An extractor is a module that exports a manifest object implementing the `ExtractorManifest` interface — it declares its ID, name, required environment variables, and a `run()` function that returns a list of jobs.
+
+    See the [Add an extractor](/extractors/add-extractor) guide for a step-by-step walkthrough and a reference implementation.
+  </Accordion>
+
+  <Accordion title="Can I use Job Ops without RxResume?">
+    Yes. RxResume is only required for the **PDF tailoring** step. If you skip the RxResume setup, Job Ops will still:
+
+    - Scrape and import jobs from all enabled extractors
+    - Score and rank jobs with your configured LLM
+    - Track post-application emails via Gmail
+
+    PDFs simply won't be generated. The pipeline will log `Base resume not configured` and continue without that step.
+  </Accordion>
+
+  <Accordion title="How often does the pipeline run?">
+    By default, the pipeline runs **on demand** — you trigger it from the dashboard or via the API.
+
+    You can schedule automatic runs by calling the pipeline API endpoint from a cron job or task scheduler of your choice. There is no built-in scheduler in the current release.
+
+    ```bash
+    # Example: trigger a run every morning at 8 AM via cron
+    0 8 * * * curl -s -X POST http://localhost:3005/api/pipeline/run
+    ```
+  </Accordion>
+
+  <Accordion title="What is the cloud version?">
+    A hosted version of Job Ops is in development. It will require no Docker setup and will be up and running in minutes with managed updates.
+
+    The self-hosted version will remain free and open source regardless of what the cloud version costs.
+
+    Join the waitlist at [try.jobops.app](https://try.jobops.app).
+  </Accordion>
+
+  <Accordion title="Can I password-protect the dashboard?">
+    Yes. Set the following variables in your `.env` file:
+
+    ```bash
+    BASIC_AUTH_USER=your_username
+    BASIC_AUTH_PASSWORD=your_password
+    ```
+
+    When both are set, all write operations (POST, PATCH, DELETE requests) require HTTP Basic Auth. Read operations remain unauthenticated by default. If you expose Job Ops on a public network, enabling Basic Auth is strongly recommended.
+
+    <Warning>
+      If neither variable is set, the dashboard is fully unauthenticated. Anyone who can reach port `3005` can modify your data.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="How do I update Job Ops?">
+    Pull the latest image and restart:
+
+    ```bash
+    docker compose pull
+    docker compose up -d
+    ```
+
+    Job Ops uses a rolling `latest` tag on `ghcr.io/dakheera47/job-ops`. Database migrations run automatically on startup — no manual migration step is needed.
+  </Accordion>
+
+  <Accordion title="What is a tracer link?">
+    A tracer link is a unique URL that Job Ops embeds into the PDF it generates for each job application. When a recruiter opens the PDF and clicks any link (for example, a portfolio or LinkedIn URL), the request passes through your Job Ops instance first, letting you see exactly which version of your resume was opened and for which company.
+
+    To use tracer links, set your publicly reachable Job Ops URL:
+
+    ```bash
+    JOBOPS_PUBLIC_BASE_URL=https://jobops.example.com
+    ```
+
+    Then enable tracer links in **Settings → Resume** before generating PDFs. Each PDF gets a unique link tied to its `jobId` so you always know which application was viewed.
+  </Accordion>
+
+  <Accordion title="Can I opt out of analytics?">
+    Yes. Job Ops includes anonymous usage analytics via [Umami](https://umami.is) to help the developer debug performance and prioritise features. No personal data or job content is tracked.
+
+    To opt out, block `umami.dakheera47.com` in your firewall or local DNS resolver. For example, with Pi-hole or `/etc/hosts`:
+
+    ```
+    0.0.0.0 umami.dakheera47.com
+    ```
+
+    The application works identically with or without the analytics endpoint reachable.
+  </Accordion>
+
+</AccordionGroup>

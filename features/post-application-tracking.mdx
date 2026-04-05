@@ -1,0 +1,129 @@
+---
+title: "Post-application tracking"
+description: "How the Smart Router monitors your inbox, classifies recruiter emails, and automatically updates your application stages."
+---
+
+Once you apply to a job, the pipeline's work is done — but JobOps keeps watching. The Smart Router connects to your Gmail inbox, reads incoming emails related to your applications, and updates each job's stage automatically. Recruiter screen, assessment, offer, rejection — it logs everything without you having to open a spreadsheet.
+
+## How the Smart Router works
+
+<Steps>
+  <Step title="Connect Gmail">
+    Authenticate your Gmail account via OAuth. See [Gmail OAuth setup](/getting-started/gmail-oauth-setup) for the step-by-step guide.
+
+    After connecting, JobOps stores a refresh token locally in your SQLite database. Email content is processed on your machine — nothing is sent to any third-party service.
+  </Step>
+  <Step title="Sync inbox">
+    Trigger a sync manually from **Applications → Inbox**, or wait for the automatic sync interval. During a sync, JobOps fetches recent emails matching your applied jobs and passes each one to the classification step.
+  </Step>
+  <Step title="Classify messages">
+    Each email is classified as one of:
+
+    | Message type | Meaning |
+    |---|---|
+    | `interview` | Invitation to a screen, interview, or assessment |
+    | `rejection` | A rejection or closure notice |
+    | `offer` | An offer of employment |
+    | `update` | A general status update |
+    | `other` | Could not be classified clearly |
+
+    The classifier also assigns a **relevance decision** (`relevant`, `not_relevant`, or `needs_llm`) and a **stage target** to route the application to.
+  </Step>
+  <Step title="Match to an application">
+    JobOps tries to match each email to one of your applied jobs based on sender domain, subject line, and employer name. A confidence score is assigned to the match.
+
+    - **High-confidence matches** are auto-linked: the job's stage is updated immediately and a stage event is logged.
+    - **Low-confidence matches** land in the **Pending review** queue. You approve or deny each one manually.
+  </Step>
+  <Step title="Update application stage">
+    When a message is approved (automatically or manually), JobOps records a `StageEvent` and moves the job to the corresponding stage.
+  </Step>
+</Steps>
+
+## Application stages
+
+JobOps tracks applications through these stages:
+
+| Stage | Label | Meaning |
+|---|---|---|
+| `applied` | Applied | You've submitted your application |
+| `recruiter_screen` | Recruiter Screen | A recruiter has reached out for an initial call |
+| `assessment` | Assessment | You've received a take-home test or online assessment |
+| `hiring_manager_screen` | Team Match | A hiring manager or team screen is scheduled |
+| `technical_interview` | Technical Interview | A technical interview is scheduled |
+| `onsite` | Final Round | An onsite or final-round interview is scheduled |
+| `offer` | Offer | You've received a job offer |
+| `closed` | Closed | The process has ended (rejection, withdrawal, or no response) |
+
+Each stage transition records a `StageEvent` with the previous stage, new stage, timestamp, and optional metadata (notes, reason code, event type).
+
+## Reviewing the inbox
+
+Open **Applications → Inbox** to see all messages the Smart Router has processed. Each item shows:
+
+- The email subject, sender, and snippet
+- The matched job (if found) and match confidence
+- The classified message type and stage target
+- The current processing status: `auto_linked`, `pending_user`, `manual_linked`, or `ignored`
+
+For messages in `pending_user` status, you can **Approve** (link the email and apply the stage update) or **Deny** (mark it as not relevant). Approved messages apply the stage transition immediately.
+
+## Manually updating a stage
+
+You can update an application's stage without relying on the Smart Router:
+
+1. Open the job detail page.
+2. Find the **Application Stage** section.
+3. Select the new stage from the dropdown and confirm.
+
+You can also drag jobs between stage columns on the **In Progress** Kanban board.
+
+Manual transitions are logged as `StageEvent` entries with `actor: "user"` so you can audit the full history.
+
+## Application outcomes
+
+When an application closes, you can record an outcome:
+
+| Outcome | Meaning |
+|---|---|
+| `offer_accepted` | You accepted an offer |
+| `offer_declined` | You declined an offer |
+| `rejected` | The employer rejected your application |
+| `withdrawn` | You withdrew your application |
+| `no_response` | The employer never responded |
+| `ghosted` | Communication stopped without a formal close |
+
+Outcomes are recorded automatically when a `closed` or `offer` stage event is detected, or you can set them manually on the job detail page.
+
+## Privacy
+
+All email processing happens locally inside your Docker container. Email content is read directly from Gmail's API using your stored OAuth credentials and is never forwarded to any external server. The LLM model (used for classification when the rule-based classifier is uncertain) runs through your already-configured LLM provider — the same one used for scoring and tailoring.
+
+<Note>
+  JobOps does not store full email bodies. Only the subject, sender, snippet, and classification results are written to the database.
+</Note>
+
+## Sync run details
+
+Each sync run is recorded with:
+
+- Messages discovered, relevant, classified, matched, approved, denied, and errored
+- Start and completion time
+- Status: `running`, `completed`, `failed`, or `cancelled`
+- Error code and message if the run failed
+
+View sync history from **Applications → Inbox → Sync History**.
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Gmail OAuth setup" href="/getting-started/gmail-oauth-setup">
+    Connecting your Gmail account for inbox monitoring
+  </Card>
+  <Card title="Pipeline" href="/features/pipeline">
+    How jobs move from discovered to applied
+  </Card>
+  <Card title="Settings" href="/configuration/settings">
+    Configuring sync intervals and provider options
+  </Card>
+</CardGroup>
